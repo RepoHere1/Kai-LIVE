@@ -53,3 +53,5 @@ snapshot*.json
 *.bak
 _role_*.txt
 _role_*.json
+# REPAIR BACKUPS (2026-11-30): tools/dedupe-db.js copies the database first, which is correct -
+trading.db.dedupe-backup-*
