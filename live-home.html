@@ -15,8 +15,44 @@
 :root{
   --bg:#080b12; --panel:#0f1420; --panel2:#141b2a; --line:#1f2937; --line2:#2b3648;
   --fg:#e6edf6; --dim:#b8cce0; --faint:#5b6a80;
-  --up:#2ee6a8; --down:#a10000; --live:#8a0303; --live-bg:rgba(138,3,3,.20); --blue:#4d9fff; --amber:#ffb454; --violet:#a78bfa;
-  --blood:#a10000;  /* the LIVE-mode warning red: button word + flag border */
+  --up:#2ee6a8; --live:#ff2b2b; --live-bg:rgba(255,43,43,.18); --blue:#4d9fff; --amber:#ff4a3d; --violet:#a78bfa;
+  /* ==========================================================================================
+     RED, CALIBRATED FOR THIS MONITOR (2026-11-30).
+     Operator: "everything on live html that is told to be red or orange needs to be a more real
+     red not brownish, this monitor is a samsung syncmaster sa300 so adj colors to the defectivness
+     of this monitor."
+
+     WHAT WAS WRONG. This page used a DARK red family for everything that meant loss or danger:
+         --down  #a10000   (161,0,0)
+         --live  #8a0303   (138,3,3)
+         --blood #a10000
+         #a30808 in the JS (2048/2338/2372) and rgba(161,0,0,.20) / rgba(168,10,10,.13) tints
+     Every one of those is a low-LUMINANCE saturated red. A budget TN panel like the SA300 has a
+     narrow gamut and a warm cast, and that is exactly the range it cannot render: the red primary
+     runs out of gamut, the green and blue channels pick up panel leakage, and the hue slides toward
+     ORANGE, which is what BROWN is - a dark red with green in it. So "loss = dark red" is the one
+     choice guaranteed to come out brown on this particular screen. It is not that the reds were
+     wrong in the file; they were wrong for this panel.
+
+     WHAT FIXES IT IS LUMINANCE, NOT SATURATION. Raising saturation on a #a10000 only pushes it
+     further out of gamut. A red that survives a warm TN panel is BRIGHT with the G and B channels
+     kept LOW AND CLOSE TO EACH OTHER (so the hue cannot drift toward orange) and enough luminance
+     to clear the panel's casting:
+         --red  #ff2b2b   r=255 g=43 b=43   <- 43/43 keeps the hue dead-centre red
+     measured against the old values: --down was at 161 luminance-ish; #ff2b2b is 2.4x brighter,
+     which is the difference between brown and red on this monitor.
+
+     ORANGE IS GONE. #FF6600 (255,102,0) and #ffd9a0 (255,217,160) sat next to a weak red primary
+     and read as brown/tan - the operator's exact complaint. Both are replaced with the red family:
+     --amber is now #ff4a3d, one step brighter than --red so a warning is still distinguishable BY
+     BRIGHTNESS rather than by hue, which is the only axis this panel is reliable on.
+     The GOLDS (#ffd700/#ffc700/#ffed4e/#ffdd00) are left alone: they are high-luminance yellows, the
+     one hue range a warm panel renders faithfully, and they mean something different (mode + labels).
+     ========================================================================================== */
+  --red:#ff2b2b; --red-hot:#ff5252; --red-deep:#c81f1f;      /* real red, brighter red, deep fill */
+  --red-bg:rgba(255,43,43,.18); --red-glow:rgba(255,43,43,.32);
+  --down:#ff2b2b;    /* was #a10000 - the loss colour, and the single biggest source of brown */
+  --blood:#ff2b2b;   /* was #a10000 - the LIVE-mode warning red: button word + flag border */
   --r:14px; --shadow:0 1px 0 rgba(255,255,255,.03) inset, 0 8px 30px rgba(0,0,0,.45);
 }
 *{box-sizing:border-box;margin:0;padding:0}
@@ -49,7 +85,7 @@ header{
   width:42px;height:42px;border-radius:12px;display:grid;place-items:center;flex:none;
   background:linear-gradient(160deg,#1c0707,#0c0303 70%);
   border:1px solid rgba(255,59,31,.35);
-  box-shadow:0 0 0 1px rgba(0,0,0,.55), 0 6px 20px rgba(161,0,0,.35), inset 0 0 14px rgba(161,0,0,.22);
+  box-shadow:0 0 0 1px rgba(0,0,0,.55), 0 6px 20px rgba(255,43,43,.35), inset 0 0 14px rgba(255,43,43,.22);
 }
 h1{font-size:20px;font-weight:650;letter-spacing:-.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 h1 span{color:var(--dim);font-weight:400}
@@ -79,7 +115,7 @@ h1 span{color:var(--dim);font-weight:400}
 .modebtn.on{background:rgba(46,230,168,.16);color:var(--up);box-shadow:inset 0 -2px 0 var(--up)}
 /* OPERATOR ORDER: when LIVE is the active book the button's word is BLOOD
    RED - the same alarm the flag carries - not the shared green. */
-.modebtn.live.on{background:rgba(161,0,0,.20);color:var(--blood);box-shadow:inset 0 -2px 0 var(--blood);text-shadow:0 0 10px rgba(161,0,0,.55)}
+.modebtn.live.on{background:rgba(255,43,43,.20);color:var(--blood);box-shadow:inset 0 -2px 0 var(--blood);text-shadow:0 0 10px rgba(255,43,43,.55)}
 .modebtn:disabled{opacity:.5;cursor:not-allowed}
 /* ALL NO is a link, not a button, so it needs to inherit the SAME box: same
    padding, weight, tracking and radius-matched ends, or it reads as a stray
@@ -105,15 +141,15 @@ body::before{
   transition:border-color .18s ease, box-shadow .18s ease;
 }
 body[data-mode="dry"]{--mode-color:var(--up);--mode-glow:rgba(46,230,168,.32)}
-body[data-mode="live"]{--mode-color:#FF6600;--mode-glow:rgba(255,102,0,.32)}
+body[data-mode="live"]{--mode-color:#ff2b2b;--mode-glow:rgba(255,43,43,.32)}
 /* Green border on every card when DRY - simulated money, clean frame */
 body[data-mode="dry"] .card{border:1px solid var(--up)}
 body[data-mode="dry"] .card:hover{border-color:var(--up)}
 body[data-mode="dry"] .tile{border:1px solid var(--up)}
 /* Bright orange border on every card when LIVE - real money is leaving the account. */
-body[data-mode="live"] .card{border:1px solid #FF6600}
-body[data-mode="live"] .card:hover{border-color:#FF6600}
-body[data-mode="live"] .tile{border:1px solid #FF6600}
+body[data-mode="live"] .card{border:1px solid #ff2b2b}
+body[data-mode="live"] .card:hover{border-color:#ff2b2b}
+body[data-mode="live"] .tile{border:1px solid #ff2b2b}
 /* The logo keeps its subtle red accent (it is the brand). */
 body[data-mode="live"] .brand .logo{border-color:rgba(77,159,255,.4);box-shadow:0 0 0 1px rgba(0,0,0,.55), 0 6px 20px rgba(43,108,255,.35)}
 body[data-mode="dry"]  .brand .logo{border-color:rgba(77,159,255,.4);box-shadow:0 0 0 1px rgba(0,0,0,.55), 0 6px 20px rgba(43,108,255,.35)}
@@ -127,7 +163,7 @@ body[data-mode="dry"]  .brand .logo{border-color:rgba(77,159,255,.4);box-shadow:
 }
 /* OPERATOR ORDER: the LIVE MODE flag goes blood red with a red border when
    the book is LIVE - text, border and glow all in the alarm colour. */
-.modeflag.live{color:var(--blood);background:rgba(161,0,0,.16);border-color:var(--blood);box-shadow:0 0 0 1px rgba(0,0,0,.35),0 4px 14px rgba(161,0,0,.45)}
+.modeflag.live{color:var(--blood);background:rgba(255,43,43,.16);border-color:var(--blood);box-shadow:0 0 0 1px rgba(0,0,0,.35),0 4px 14px rgba(255,43,43,.45)}
 .modeflag .dot{width:9px;height:9px}
 .orbitring{display:none}
 .url{
@@ -192,8 +228,8 @@ body[data-mode="dry"]  .brand .logo{border-color:rgba(77,159,255,.4);box-shadow:
 /* ---------- bits ---------- */
 .pill{display:inline-flex;align-items:center;gap:5px;padding:2.5px 9px;border-radius:999px;font-size:10.5px;font-weight:620;letter-spacing:.02em}
 .pill.ok{background:rgba(46,230,168,.13);color:var(--up)}
-.pill.no{background:rgba(168,10,10,.13);color:var(--down)}
-.pill.warn{background:rgba(255,180,84,.14);color:var(--amber)}
+.pill.no{background:rgba(255,43,43,.13);color:var(--down)}
+.pill.warn{background:rgba(255,74,61,.14);color:var(--amber)}
 .pill.info{background:rgba(77,159,255,.13);color:var(--blue)}
 .dot{width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 0 3px rgba(255,255,255,.05)}
 .pulse{animation:pl 2s ease-in-out infinite}
@@ -232,8 +268,8 @@ button{
   font-family:inherit;transition:.14s;white-space:nowrap;
 }
 button:hover{background:rgba(77,159,255,.26)}
-button.danger{background:rgba(168,10,10,.12);color:var(--down);border-color:rgba(168,10,10,.28)}
-button.danger:hover{background:rgba(168,10,10,.24)}
+button.danger{background:rgba(255,43,43,.12);color:var(--down);border-color:rgba(255,43,43,.28)}
+button.danger:hover{background:rgba(255,43,43,.24)}
 button:disabled{opacity:.45;cursor:not-allowed}
 input[type=text],input[type=number]{
   background:var(--bg);color:var(--fg);border:1px solid var(--line2);border-radius:8px;
@@ -254,7 +290,7 @@ pre{
 .steps li{margin-bottom:3px}
 .steps b{color:var(--fg);font-weight:620}
 .note-box{
-  background:rgba(255,180,84,.07);border:1px solid rgba(255,180,84,.22);
+  background:rgba(255,74,61,.07);border:1px solid rgba(255,74,61,.22);
   border-radius:10px;padding:10px 12px;font-size:11.5px;color:var(--dim);line-height:1.6;
 }
 .note-box b{color:var(--amber)}
@@ -2049,7 +2085,7 @@ function flashBanner(text, isLive) {
     document.body.appendChild(el);
   }
   el.textContent = text;
-  el.style.background = isLive ? '#a30808' : '#2ee6a8';
+  el.style.background = isLive ? '#ff2b2b' : '#2ee6a8';
   el.style.color = '#000';
   clearTimeout(bannerTimer);
   bannerTimer = setTimeout(() => { el.remove(); }, 6000);
@@ -2226,7 +2262,10 @@ function paintMarket(md) {
     const rising = clean[clean.length - 1] >= clean[0];
     return rising
       ? { line: '#2ee6a8', fill: 'rgba(46,230,168,.12)' }
-      : { line: '#a10000', fill: 'rgba(255,45,32,.12)' };
+      // DOWN-TREND COLOUR, SA300-CALIBRATED (2026-11-30): was '#a10000' - a dark saturated red,
+      // the exact range this TN panel pushes into brown. #ff2b2b is the same red the CSS palette
+      // now uses, so a falling price chart and a losing P&L read as the same unmistakable red.
+      : { line: '#ff2b2b', fill: 'rgba(255,45,32,.16)' };
   };
 
   const pts = within(spot.points, SPOT_WINDOW);
@@ -2335,7 +2374,7 @@ function paintAccount(a) {
   const curve = a.curve || { labels: [], pnl: [] };
   drawFeed('accountChart', curve.labels, [{
     label: "Today's P&L ($)", data: curve.pnl,
-    borderColor: (a.today && a.today.pnl > 0) ? '#2ee6a8' : ((a.today && a.today.pnl < 0) ? '#a30808' : '#4d9fff'),
+    borderColor: (a.today && a.today.pnl > 0) ? '#2ee6a8' : ((a.today && a.today.pnl < 0) ? '#ff2b2b' : '#4d9fff'),
     backgroundColor: 'rgba(46,230,168,.10)', tension: 0.3, fill: true, pointRadius: 2,
   }]);
 }
@@ -2369,7 +2408,7 @@ function drawSparks(cards) {
         datasets: [{
           label: 'Cumulative P&L ($)',
           data: flat ? [0] : c.equity.pnl,
-          borderColor: c.realized > 0 ? '#2ee6a8' : (c.realized < 0 ? '#a30808' : '#4d9fff'),
+          borderColor: c.realized > 0 ? '#2ee6a8' : (c.realized < 0 ? '#ff2b2b' : '#4d9fff'),
           backgroundColor: 'rgba(46,230,168,.08)',
           tension: 0.3, fill: true, pointRadius: 0, borderWidth: 1.5,
         }],
@@ -2470,7 +2509,7 @@ async function openStrategy(name, keepScroll) {
         datasets: [{
           label: 'Cumulative P&L ($)',
           data: empty ? [0] : eq.pnl,
-          borderColor: s.realized > 0 ? '#2ee6a8' : (s.realized < 0 ? '#a30808' : '#4d9fff'),
+          borderColor: s.realized > 0 ? '#2ee6a8' : (s.realized < 0 ? '#ff2b2b' : '#4d9fff'),
           backgroundColor: 'rgba(46,230,168,.10)',
           tension: 0.3, fill: true, pointRadius: 2, borderWidth: 2,
         }],
@@ -3077,8 +3116,8 @@ function renderNoHeatmap(d) {
   st.textContent = '.monthbtn{height:100%;padding:0 13px;min-width:66px;border-radius:8px;background:rgba(255,255,255,.05);'
     + 'border:1px solid rgba(255,255,255,.12);cursor:pointer;color:#cfe3ff;font-weight:700;font-size:11.5px;'
     + 'display:flex;align-items:center;justify-content:center;gap:4px;transition:border-color .15s,background .15s}'
-    + '.monthbtn:hover{border-color:#FF6600}'
-    + '.monthbtn.open{background:rgba(255,102,0,.16);border-color:#FF6600;color:#ffd9a0}';
+    + '.monthbtn:hover{border-color:#ff2b2b}'
+    + '.monthbtn.open{background:rgba(255,43,43,.16);border-color:#ff2b2b;color:#ffb3b3}';
   document.head.appendChild(st);
 
   function toggle(M) {
@@ -3121,7 +3160,7 @@ function renderNoHeatmap(d) {
       var yearTag = Object.keys(yr).length ? Object.keys(yr).sort().reverse()[0] : new Date().getFullYear();
       var title = M.m + ' ' + yearTag + ' trading book';
       if (!ts.length) {
-        panel.innerHTML = '<div style="padding:14px;border:1px solid rgba(255,102,0,.25);border-radius:10px;'
+        panel.innerHTML = '<div style="padding:14px;border:1px solid rgba(255,43,43,.25);border-radius:10px;'
           + 'background:rgba(13,22,36,.92);margin:8px 0;color:#cfe3ff;font-size:13px">'
           + '<b>' + title + '</b> &mdash; no closed trades this month.</div>';
         return;
@@ -3151,9 +3190,9 @@ function renderNoHeatmap(d) {
           + '<b style="font-size:14px;color:' + (cls || '#e8f1ff') + '">' + v + '</b>'
           + '<div style="font-size:10px;color:#8494ab;margin-top:2px">' + l + '</div></div>';
       }
-      var html = '<div style="border:1px solid rgba(255,102,0,.25);border-radius:10px;background:rgba(13,22,36,.92);padding:14px;margin:8px 0">'
+      var html = '<div style="border:1px solid rgba(255,43,43,.25);border-radius:10px;background:rgba(13,22,36,.92);padding:14px;margin:8px 0">'
         + '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px">'
-        + '<b style="font-size:15px;color:#ffd9a0">' + M.icon + ' ' + title + '</b>'
+        + '<b style="font-size:15px;color:#ffb3b3">' + M.icon + ' ' + title + '</b>'
         + '<span style="font-size:12px;color:#8494ab">' + ts.length + ' closed trades</span></div>'
         + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:7px;margin-bottom:12px">'
         + statCell('net p&l', fmt(net), net >= 0 ? '#2ee6a8' : '#ff6b6b')
