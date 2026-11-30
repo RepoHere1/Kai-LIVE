@@ -2935,8 +2935,8 @@ function renderNoHeatmap(d) {
       data: { datasets: [{
         label: 'Edge at Entry vs Exit',
         data: data.map(d => ({ x: d.entry_edge, y: d.exit_edge })),
-        backgroundColor: 'rgba(255, 165, 0, 0.6)',
-        borderColor: 'rgba(255, 165, 0, 1)',
+        backgroundColor: 'rgba(255,43,43, 0.6)',
+        borderColor: 'rgba(255,43,43, 1)',
         pointRadius: 4
       }]},
       options: {
@@ -2960,8 +2960,8 @@ function renderNoHeatmap(d) {
       data: { datasets: [{
         label: 'Edge vs Tau',
         data: data.map(d => ({ x: d.tau / 60, y: d.fair, edge: d.edge })),
-        backgroundColor: data.map(d => 'rgba(255, 165, 0, ' + (0.3 + 0.7 * (d.edge / maxEdge)) + ')'),
-        borderColor: data.map(d => 'rgba(255, 165, 0, ' + (0.5 + 0.5 * (d.edge / maxEdge)) + ')'),
+        backgroundColor: data.map(d => 'rgba(255,43,43, ' + (0.3 + 0.7 * (d.edge / maxEdge)) + ')'),
+        borderColor: data.map(d => 'rgba(255,43,43, ' + (0.5 + 0.5 * (d.edge / maxEdge)) + ')'),
         pointRadius: 6
       }]},
       options: {
