@@ -765,6 +765,12 @@ function pendingExposure() {
     if (!(px >= 0.01 && px <= 0.99)) {
       ls.skips++; ls.last_skip = 'price outside 0.01-0.99: ' + px;
       return null;
+     // BALANCE SELF-AWARENESS (2026-12-01, operator order): every entry reads live
+     // balance here and sizes accordingly. When certainty, eth_updown, and all_no_markets
+     // lanes run in parallel, each one calls this gate with real-time cash. If balance
+     // drops (fills or losses), the NEXT entry automatically sizes smaller. The system
+     // is constantly aware of balance, pending exposure, and shard allocation.
+
     }
     const uc = usableCash();
     if (!uc || !(uc.cash > 0)) {
