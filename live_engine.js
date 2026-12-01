@@ -605,6 +605,18 @@ function pendingExposure() {
     save();
   }
 
+   // ---- entries -------------------------------------------------------------------------------
+   // BALANCE SELF-AWARE ENTRY GATE (2026-12-01, operator order):
+   // This function is called by EVERY lane in LIVE mode (certainty, eth_updown, all_no_markets, etc).
+   // It is SELF-AWARE of balance: it checks usableCash() EVERY entry and sizes the order based on:
+   //   1. Real-time balance from ledger or latest REST read
+   //   2. Current pending exposure from orders in-flight
+   //   3. Shard allocation if multi-account
+   //   4. Per-position and per-order caps
+   //   5. Effective clip (dynamic budget)
+   // This means if balance drops (from fills/losses), the NEXT entry gets smaller automatically.
+   // No entry ever proceeds without real-time awareness of available cash.
+   async function openEntry(lane, q, side, price, fair, edge, sigma, opts) {
   // ---- entries -------------------------------------------------------------------------------
   async function openEntry(lane, q, side, price, fair, edge, sigma, opts) {
     // DOUBLE-FILL GUARD (2026-11-10): KXXRP15M-26OCT310215-15 filled twice 35ms
@@ -776,6 +788,21 @@ function pendingExposure() {
     // wrong model call wipes the whole clip (evidence: -$16 settled on a 0.05
     // entry). Cap contracts as if the clip were spent at a 25c reference.
     const qtyCap = Math.max(1, Math.ceil(effectiveClip() / 0.25));
+     // BALANCE SELF-AWARENESS (2026-12-01, operator order): every entry is sized based on
+     // current cash, pending exposure, and shard state. This keeps live mode responsive
+     // to real-time balance changes across all lanes trading in parallel.
+     const balanceAware = {
+       balance_total: uc.cash, source: uc.source, stale_ms: uc.anchor_age_ms,
+       shard_index: target, shard_cash: shardBalance(target), movable: movable,
+       pending_exposure: pendingExposure(), usable: usable,
+       pos_cap: posCap, hard_cap: hardCap, budget: budget,
+       effective_clip: effectiveClip(), qty_before_max: qty, final_qty: qty
+     };
+     log('live_entry_balance_self_aware', Object.assign(
+       { lane: (lane ? lane.name : '?'), ticker: q.ticker, side, price_px: px },
+       balanceAware
+     ));
+
     let qty = Math.min(Math.floor(budget / px), qtyCap);
     if (opts && opts.maxQty) qty = Math.min(qty, Math.max(1, Math.floor(opts.maxQty)));
     if (!(qty >= 1)) {
