@@ -23,6 +23,9 @@ $lastLanePnl = $null # lane book aggregate pnl (from /api/recent-trades total_pn
 $lastLaneCount = 0   # lane book total closed trades
 $lastBal = $null; $lastPnl = $null; $lastUptime = $null
 $balKnown = $false   # true only when the server reported a REAL balance
+# BALANCE AT THE LAST HOURLY REPORT (mirrored from the Mirror, 2026-11-30): the change in book balance
+# is reported once an hour now, instead of on every five-cent move. $null = no hourly reading yet.
+$lastHourBal = $null
 
 $knownShadow = @{}   # shadow event key -> seen
 $shadowSeeded = $false
@@ -179,7 +182,7 @@ while ($true) {
         $knownClosed[$t.id] = $true
         $knownOpen.Remove($t.id) | Out-Null
         $col = if ([double]$t.pnl -gt 0) { 'Green' } else { 'Red' }
-        Line $col ("CLOSE {0} in={1} out={2} qty={3} pnl={4} [{5}]  book bal `${6}" -f $t.market_id, $t.entry_price, $t.exit_price, $t.quantity, $t.pnl, $t.exit_reason, (BalTxt $nb.book.balance))
+        Line $col ("CLOSE {0} in={1} out={2} qty={3}  {4}  {5} [{6}]  live book cash `${7}" -f $t.market_id, $t.entry_price, $t.exit_price, $t.quantity, (MoneyTxt $t.pnl $false), (StakeTxt $t), $t.exit_reason, (BalTxt $nb.book.balance))
       }
     }
 
@@ -187,14 +190,14 @@ while ($true) {
     # failed), not $0.00. Never print a fake zero and never treat it as a
     # balance move - a false $0.00 is how a dead account looks like a
     # bankrupt one.
+    # CHATTER REMOVED (mirrored from the Mirror, 2026-11-30): this block used to print a "BALANCE now
+    # known" notice on first sight and a "BAL $X -> $Y (pnl $Z)" line on every move of five cents or
+    # more. Both are gone - the balance level is already on every CLOSE line and on the hourly PULSE
+    # line, so the chatter added nothing between the trades. The change since the last report is now
+    # printed once an hour, in the hourly block. The bookkeeping below is unchanged.
     $balRaw = $nb.book.balance
     if ($null -ne $balRaw) {
       $bal = [double]$balRaw
-      if (-not $balKnown) {
-        Line 'DarkYellow' ("BALANCE now known: `${0} (was unavailable)" -f [Math]::Round($bal,2))
-      } elseif ($lastBal -ne $null -and [Math]::Abs($bal - $lastBal) -ge 0.05) {
-        Line 'Cyan' ("BAL `${0} -> `${1}  (pnl `${2})" -f [Math]::Round($lastBal,2), [Math]::Round($bal,2), (BalTxt $nb.book.pnl))
-      }
       $lastBal = $bal
       $balKnown = $true
     } elseif ($balKnown) {
@@ -344,6 +347,21 @@ while ($true) {
     if (Test-Path -LiteralPath $btLog) {
       $btAge = ((Get-Date) - (Get-Item -LiteralPath $btLog).LastWriteTime).TotalMinutes
       if ($btAge -lt 10) { HourLine 'DarkCyan' ("BACKTEST RUNNING: {0}" -f (Get-Content -LiteralPath $btLog -Tail 1)) }
+    }
+    # BALANCE CHANGE SINCE THE LAST HOURLY (mirrored from the Mirror, 2026-11-30): this replaced the
+    # live BAL chatter below. Same information, once an hour instead of on every five-cent move.
+    # Green/Red is this tape's money law - a balance move IS money, so it may use them; every other
+    # hourly line is a diagnostic and stays Cyan/DarkYellow.
+    if ($balKnown -and $null -ne $bal) {
+      $balNow = [double]$bal
+      if ($null -eq $lastHourBal) {
+        HourLine 'DarkCyan' ("BALANCE `${0} (first hourly reading - no change to report yet)" -f (BalTxt $balNow))
+      } else {
+        $balDelta = [Math]::Round($balNow - $lastHourBal, 2)
+        $dcol = if ($balDelta -gt 0) { 'Green' } elseif ($balDelta -lt 0) { 'Red' } else { 'Cyan' }
+        HourLine $dcol ("BALANCE `${0} -> `${1}  ({2}{3})" -f (BalTxt $lastHourBal), (BalTxt $balNow), $(if ($balDelta -ge 0) { '+' } else { '' }), $balDelta)
+      }
+      $lastHourBal = $balNow
     }
     HourLine 'DarkCyan' ("PULSE alive | bal `${0} | all_no `${1} (n={2}) | lanes `${3} (n={4}) | TOTAL `${5} | acct `${6} | lanes {7} on | uptime {8}m | boots {9}" -f (BalTxt $lastBal), (BalTxt $lastPnl), ($(if ($nb) { $nb.book.entries } else { '?' })), (BalTxt $lastLanePnl), $lastLaneCount, $totPnl, ($(if ($lastAcct -ne $null) { [Math]::Round($lastAcct,2) } else { '?' })), $lanesOn, [int]($lastUptime/60), $boots)
 
