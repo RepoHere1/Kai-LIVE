@@ -524,6 +524,25 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
   </div>
 </div>
 
+  <!-- ============ RESEARCH STRATEGIES - all of them, not just the lanes (ported 2026-11-30) ======= -->
+  <!-- The cards are the live LANES you can start and stop; these are the RESEARCH strategies that
+       backtest.js grades over settled Kalshi markets. The tape's BACKTEST line prints the same file,
+       so the two cannot contradict each other. Every number here comes from the backtest's own
+       results file, and the panel shows when that run was made. -->
+  <div class="panel" style="margin-bottom:12px" id="backtestPanel">
+    <div class="ph">
+      <h2>Research strategies &mdash; every one the backtester grades</h2>
+      <span class="note mono" id="backtestSource">source: backtest_results.json &middot; loading&hellip;</span>
+    </div>
+    <div class="pb">
+      <div id="backtestRows">
+        <div class="mono" style="color:var(--faint);font-size:12px">loading&hellip;</div>
+      </div>
+      <div class="mono" id="backtestNote" style="color:var(--faint);font-size:11px;margin-top:8px">&mdash;</div>
+    </div>
+  </div>
+
+
 <!-- ============ calibration ============ -->
 <div class="panel" style="margin-bottom:12px">
   <div class="ph" style="cursor:pointer" onclick="toggleCalib()">
@@ -1852,6 +1871,19 @@ function paint(s) {
   set('tAiSpend', money(d.ai_cost_today));
   set('tRunning', s.running_count || 0);
   set('tRunningNote', 'of ' + ((s.strategy_cards || []).length || (s.running_count || 0)) + ' available');
+  // RESEARCH ROSTER + NAMED POPULATIONS (ported from the Mirror, 2026-11-30): the tile counts the
+  // LANES; the roster panel lists the RESEARCH strategies the backtester grades. "9 of 9 available"
+  // beside a tape reading "11 strategies" was the dashboard's version of a lie even when both numbers
+  // were correct, because the pair says one of them must be wrong.
+  if (s.strategy_accounting) {
+    var acc = s.strategy_accounting;
+    var laneN = acc.lanes || (s.strategy_cards || []).length;
+    set('tRunningNote', acc.research != null
+      ? ('of ' + laneN + ' lanes \u00b7 ' + acc.research + ' research graded')
+      : ('of ' + laneN + ' available'));
+  }
+  paintBacktestRoster(s.backtest_roster);
+
   set('tUptime', Math.floor((s.uptime_sec || 0) / 60) + 'm');
 
   LIVE.equity = s.equity || LIVE.equity;
@@ -1886,6 +1918,65 @@ function paintStrategyPerformance(cards) {
       '<td class="num ' + (worst > 0 ? 'up' : (worst < 0 ? 'down' : 'flat')) + '">' + money(worst) + '</td>' +
     '</tr>';
   }).join('');
+}
+
+// RESEARCH ROSTER (ported from the Mirror, 2026-11-30). The cards are the LANES you can start and
+// stop; this lists the RESEARCH strategies backtest.js grades over settled Kalshi markets - a
+// different population, and the reason a tile reading "9 of 9 available" sat beside a tape reading
+// "11 strategies" and looked like a contradiction. It reads the same backtest_results.json the tape
+// reads, so the two cannot disagree. That file is written by the backtest run itself, never by hand,
+// and it carries its own generated_at - the panel prints that date, which is why an older run reads
+// as old rather than as wrong.
+// DIVERGENCE FROM THE MIRROR, deliberate: DRY formats the run age with subAgo(). This page has no
+// such helper and porting one just to print a date is how two twins drift, so the raw date is shown.
+// Also deliberate: pct() is not used here, the percentage is formatted inline, for the same reason.
+function paintBacktestRoster(roster) {
+  var wrap = $('backtestRows');
+  if (!wrap) return;
+  var r = roster || {};
+  var src = $('backtestSource');
+  if (src) {
+    src.textContent = 'source: ' + (r.source || 'backtest_results.json')
+      + (r.window_days ? (' \u00b7 ' + r.window_days + 'd window') : '')
+      + (r.generated_at ? (' \u00b7 run ' + String(r.generated_at).slice(0, 10)) : '');
+  }
+  var list = r.strategies || [];
+  var note = $('backtestNote');
+  if (!list.length) {
+    wrap.innerHTML = '<div class="mono" style="color:var(--faint);font-size:12px">'
+      + esc(r.error || 'no backtest results readable') + '</div>';
+    if (note) note.textContent = 'the tape reads the same file, so it will be empty there too';
+    return;
+  }
+  var vcol = function (v) {
+    return v === 'LOSING' ? 'var(--red,#ff2b2b)'
+      : (v === 'PROVEN' ? 'var(--up,#2ee6a8)' : 'var(--faint)');
+  };
+  var rows = list.map(function (s) {
+    return '<tr>'
+      + '<td>' + esc(s.name) + (s.description
+        ? '<div class="mono" style="color:var(--faint);font-size:10px;max-width:430px">'
+          + esc(String(s.description).slice(0, 130)) + '</div>' : '') + '</td>'
+      + '<td class="mono" style="color:' + vcol(s.verdict) + '">' + esc(s.verdict) + '</td>'
+      + '<td class="num">' + num(s.trades) + '</td>'
+      + '<td class="num">' + (s.win_rate == null ? '\u2014' : (Number(s.win_rate).toFixed(1) + '%')) + '</td>'
+      + '<td class="num">' + (s.ev_per_trade == null ? '\u2014' : money(s.ev_per_trade)) + '</td>'
+      + '<td class="num">' + (s.pnl == null ? '\u2014' : money(s.pnl)) + '</td>'
+      + '<td class="num">' + (s.risked == null ? '\u2014' : money(s.risked)) + '</td>'
+      + '<td class="num">' + (s.max_drawdown == null ? '\u2014' : money(s.max_drawdown)) + '</td>'
+      + '<td class="num mono">' + (s.ci ? ('[' + s.ci[0] + ', ' + s.ci[1] + ']') : '\u2014') + '</td>'
+      + '</tr>';
+  }).join('');
+  wrap.innerHTML = '<div class="scroll" style="max-height:320px"><table><thead><tr>'
+    + '<th>strategy</th><th>verdict</th><th class="num">trades</th><th class="num">win%</th>'
+    + '<th class="num">EV/trade</th><th class="num">P&L</th><th class="num">risked</th>'
+    + '<th class="num">maxDD</th><th class="num">95% CI win%</th>'
+    + '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+  if (note) {
+    var v = r.verdicts || {};
+    var vt = Object.keys(v).sort().map(function (k) { return k + ' ' + v[k]; }).join(' \u00b7 ');
+    note.textContent = list.length + ' research strategies: ' + (vt || 'no verdicts') + '. ' + (r.note || '');
+  }
 }
 
 function paintCards(cards) {

@@ -2191,6 +2191,46 @@ function rememberTitles(lanes) {
   for (const t of state.live.closed) if (t.title) TITLES[t.market_id] = t.title;
 }
 
+// RESEARCH ROSTER DATA (ported from the Mirror, 2026-11-30). Reads the file the backtester writes -
+// the Mirror's tape reads the same one, so the dashboard and the tape cannot disagree about the
+// research population. Cached on mtime so a 91 KB parse does not run on every payload.
+let BACKTEST_CACHE = { mtime: null, data: null };
+function backtestRoster() {
+  try {
+    const p = path.join(HERE, 'backtest_results.json');
+    const st = fs.statSync(p);
+    if (BACKTEST_CACHE.data && BACKTEST_CACHE.mtime === st.mtimeMs) return BACKTEST_CACHE.data;
+    const raw = JSON.parse(fs.readFileSync(p, 'utf8'));
+    const r2 = (v, d) => (v == null ? null : Number(Number(v).toFixed(d)));
+    const strategies = (raw.strategies || []).map(s => ({
+      name: s.name, verdict: s.verdict || 'UNKNOWN',
+      trades: s.n_trades != null ? s.n_trades : null,
+      win_rate: s.win_rate != null ? Number((100 * s.win_rate).toFixed(1)) : null,
+      pnl: r2(s.total_pnl, 2),
+      ev_per_trade: r2(s.ev_per_trade, 4),
+      avg_price: r2(s.avg_price, 3),
+      risked: r2(s.total_risked, 2),
+      max_drawdown: r2(s.max_drawdown, 2),
+      ci: (s.ci_lo != null && s.ci_hi != null) ? [r2(s.ci_lo, 3), r2(s.ci_hi, 3)] : null,
+      description: s.description || '', file: s.file || null,
+    }));
+    const verdicts = {};
+    for (const s of strategies) verdicts[s.verdict] = (verdicts[s.verdict] || 0) + 1;
+    const data = {
+      source: 'backtest_results.json', generated_at: raw.generated_at || null,
+      window_days: (raw.window && raw.window.days) || null,
+      from: (raw.window && raw.window.from) || null, to: (raw.window && raw.window.to) || null,
+      count: strategies.length, strategies, verdicts,
+      note: 'RESEARCH strategies graded by the backtester over settled markets - not the live lanes. The cards are the lanes; these are the candidates being tested against them.',
+    };
+    BACKTEST_CACHE = { mtime: st.mtimeMs, data };
+    return data;
+  } catch (e) {
+    return { source: 'backtest_results.json', error: String(e && e.message || e), count: 0,
+      strategies: [], verdicts: {}, note: 'no backtest results readable' };
+  }
+}
+
 function snapshotPayload(book, preloaded) {
   const b = book || 'live';
   const live = preloaded?.live || { book: 'live', cash: 0, equity: 0, curve: { labels: [], pnl: [] }, clock_sync_issue: false };
@@ -2218,6 +2258,19 @@ function snapshotPayload(book, preloaded) {
       market_titles: TITLES,
       no_lanes_enabled: !!state.no_lanes_enabled,
       running_count: LANES.filter(l => laneState(l.name).running).length,
+      // RESEARCH ROSTER + TWO POPULATIONS, NAMED (ported from the Mirror, 2026-11-30). The card list
+      // is the LANES; the backtester grades RESEARCH strategies over settled Kalshi markets, which is
+      // a different population entirely - and it is book-independent, because it replays market
+      // history against the rules in ./strategies/*.js and never reads a book or a database. That is
+      // why these numbers are the same object of study on both servers, and why carrying them over is
+      // not a claim about LIVE's own trading.
+      backtest_roster: backtestRoster(),
+      strategy_accounting: {
+        lanes: LANES.length,
+        lanes_running: LANES.filter(l => laneState(l.name).running).length,
+        research: backtestRoster().count,
+      },
+
       uptime_sec: Math.round((Date.now() - new Date(state.booted_at).getTime()) / 1000),
       provenance: prov,
       spot: Object.fromEntries(Object.entries(spot).map(([k, v]) => [k, v.price != null ? { price: v.price, bid: v.bid, ask: v.ask, t: v.t, at: v.at, points: v.points?.length || 0 } : null]).filter(([k, v]) => v != null)),
