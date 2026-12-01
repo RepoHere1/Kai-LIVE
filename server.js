@@ -3353,6 +3353,8 @@ async function handle(req, res) {
     broadcast('config', JSON.stringify(b));
     return json(res, { ok: true, updated, runtime: state.runtime });
   }
+   if (p === '/api/series') return json(res, seriesPayload());
+
   if (p === '/api/config') return json(res, { ok: true, runtime: state.runtime });
 // THE VACCINE — empirical calibration snapshot (2026-11-04): buckets,
 // realized-vs-claimed bias, pending shadows. Read-only.
@@ -3381,8 +3383,6 @@ if (p === '/api/calibration') {
     };
   } catch (e) { snap.superbrain_live_gate = { error: String(e.message || e) }; }
   return json(res, snap);
-if (p === '/api/series') return json(res, seriesPayload());
-
 }
   if (p === '/api/shards') return json(res, { cash: LO.cash(), shards: LO.shards ? LO.shards() : [] })
  if (p === '/api/ops/sync-cash' && method === 'POST') {
