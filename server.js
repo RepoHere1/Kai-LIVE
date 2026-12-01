@@ -1946,19 +1946,10 @@ async function markLivePositions() {
       const heldMs = Date.now() - new Date(pos.opened).getTime();
       if (heldMs < Number(state.runtime.min_hold_sec || 45) * 1000) continue;
 
-      // HOLD RULE (operator order 2026-11-06): a position open 30 days is
-      // force-exited. Sell only at or above entry; otherwise hold and retry on
-      // the next tick. Manual closes and stop-losses are separate and do not
-      // satisfy the rule.
-      if (holdRule.forcedExitDue(pos.opened, Date.now())) {
-        if (holdRule.forcedExitPriceOk(bid, pos.entry_price)) {
-          log('hold_rule_forced_exit', { strategy: pos.strategy, market: pos.market_id, bid, entry: pos.entry_price, opened: pos.opened });
-          LO.exitPosition(pos, bid, 'hold_rule_30d').catch((e) => log('hold_rule_exit_error', { market: pos.market_id, error: String(e.message || e).slice(0, 240) }));
-        } else {
-          pos.hold_rule_waiting = { since: pos.hold_rule_waiting ? pos.hold_rule_waiting.since : new Date().toISOString(), bid, entry: pos.entry_price };
-        }
-        continue;
-      }
+      // HOLD RULE DISABLED (2026-12-01, operator order): "EXPIRE CLOSES ONLY EVER"
+      // No manual exits, no early closes, no 30-day forced exits. All positions
+      // ride to settlement/expiry. Market close is the only exit mechanism.
+      // if (holdRule.forcedExitDue(pos.opened, Date.now())) { ... }
 
       // (No high-water tracking: the trail stop it fed is exterminated.)
 
@@ -4866,20 +4857,9 @@ async function runAllNoExits() {
   // days. Runs BEFORE the live-mode early return so the paper-tracked live
   // all_no book obeys the same law as the dry book (a close here is pure
   // bookkeeping; real money exits live in markLivePositions/live_engine).
-  for (const pos of book.positions) {
-    if (pos.status !== 'resting') continue;
-    if (!holdRule.forcedExitDue(pos.opened_at, Date.now())) continue;
-    const q = await quoteForTicker(pos.market_id);
-    const mark = pos.side === 'YES' ? (q ? q.yes_bid : null) : (q ? q.no_bid : null);
-    if (mark == null) continue;
-    if (holdRule.forcedExitPriceOk(mark, pos.entry_price)) {
-      log('hold_rule_forced_exit', { strategy: pos.strategy, market: pos.market_id, bid: mark, entry: pos.entry_price, opened: pos.opened_at });
-      const result = closeAllNoPosition(pos.id, mark, 'hold_rule_30d');
-      if (result.ok) log('all_no_exit', { market_id: pos.market_id, reason: 'hold_rule_30d', pnl: result.pnl });
-    } else {
-      pos.hold_rule_waiting = { since: pos.hold_rule_waiting ? pos.hold_rule_waiting.since : new Date().toISOString(), bid: mark, entry: pos.entry_price };
-    }
-  }
+  // HOLD_RULE DISABLED (2026-12-01, operator order): "EXPIRE CLOSES ONLY EVER"
+  // All positions ride to settlement - no forced 30-day exits
+  // for (const pos of book.positions) { if (!holdRule.forcedExitDue(...)) ... }
 
   if (state.mode === 'live') return; // other all_no exits are live-mode disabled (book is paper-tracked)
 
