@@ -1080,7 +1080,57 @@ state.boot_count = (state.boot_count || 0) + 1;
 // traded directly; every entry must clear the calibration gate (buy below
 // REALIZED probability). Blocked candidates are shadow-traded for free.
 const CALIB = calibrationMod.create({ dbRun, dbAll, dbFile: DB_FILE, log: (k, o) => { try { log(k, o); } catch (e) {} } });
-CALIB.init().catch((e) => { console.error('[calibration] boot failed:', e.message); });
+// WARM THE VACCINE FROM THE BOOK THAT ALREADY EXISTS (ported from the Mirror, 2026-11-30).
+// Operator: "the thing is just sitting there dead doing no trading, give it steroids." The real
+// cause, found by reading the lane's own funnel rather than guessing at config:
+//     rungs 465 -> in_band 16 -> z_ok 16 -> margin_ok 16 -> vaccine_ok 0
+// every candidate died at the vaccine with "bucket cold". CALIB's buckets are an IN-MEMORY Map filled
+// by recordOutcome() when a trade SETTLES - so a restart resets the gate to cold; with the gate
+// refusing every candidate, nothing settles, so nothing can ever warm it again. A deadlock: the book
+// sits there doing nothing while the operator looks at price bands. The data needed to break it is
+// already on disk, so this replays the settled rows through the SAME CALIB.recordOutcome() the live
+// close path uses (see the close handler, which passes ticker/strategy/side/claimed/price/outcome/
+// sigma/strike/horizon - this passes the identical set, because a warm-up that writes different keys
+// than the gate reads would warm nothing at all).
+// IT IS A WARM-UP, NOT A BYPASS: the gate still refuses whatever the evidence says is cold or
+// negative. It only gives the gate the measurement it is supposed to be gating on.
+let calibrationWarmed = false;
+async function warmCalibrationFromBook() {
+  if (calibrationWarmed) return 0;
+  calibrationWarmed = true;
+  try {
+    const rows = await dbAll("SELECT market_id, strategy, side, entry_price, fair_at_entry, exit_price, sigma_per_sec, strike, horizon FROM trades WHERE exit_reason = 'settled'");
+    let warmed = 0;
+    for (const t of (rows || [])) {
+      const price = Number(t.entry_price);
+      const claimed = Number(t.fair_at_entry);
+      const exit = Number(t.exit_price);
+      if (!Number.isFinite(price) || !Number.isFinite(claimed)) continue;
+      if (!Number.isFinite(exit)) continue;          // not a settled $1/$0 outcome
+      CALIB.recordOutcome({
+        ticker: t.market_id, strategy: t.strategy || null,
+        side: String(t.side || 'NO').toUpperCase(),
+        claimed, price, outcome: exit > 0 ? 1 : 0,
+        sigma: t.sigma_per_sec != null ? t.sigma_per_sec : null,
+        strike: t.strike != null ? t.strike : null,
+        horizon: t.horizon || null,
+      });
+      warmed++;
+    }
+    const snap = (CALIB.snapshot && CALIB.snapshot()) || {};
+    const vg = snap.vaccine_gate || {};
+    console.log('[calibration] warmed from the settled book: ' + warmed + ' outcomes replayed from '
+      + (rows || []).length + ' settled rows; warm buckets now ' + (vg.warm_buckets != null ? vg.warm_buckets : '?'));
+    try { log('calibration', { action: 'warm_from_book', settled_rows: (rows || []).length, replayed: warmed, warm_buckets: vg.warm_buckets != null ? vg.warm_buckets : null }); } catch (e) { }
+    return warmed;
+  } catch (e) {
+    console.error('[calibration] warm-from-book failed: ' + (e && e.message));
+    return 0;
+  }
+}
+CALIB.init()
+  .then(() => { warmCalibrationFromBook(); })
+  .catch((e) => { console.error('[calibration] boot failed:', e.message); });
 // LIVE order lifecycle against the real Kalshi account (see live_orders.js).
 // ALPHA GATE (2026-11-06): measured-edge permission system. Verdicts come
 // from outcomes only - closed live trades for mid-book lanes, the certainty
