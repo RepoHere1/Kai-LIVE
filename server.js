@@ -668,15 +668,7 @@ const LANES = [
   { name: 'xrp_1h_updown', label: 'XRP Daily Ladder', series: 'KXXRPD', seriesList: ['KXXRPD'], spot: 'XRP-USD', asset: 'XRP', horizon: '1d', deep: 80 },
   { name: 'hyperliquid_updown', label: 'Hyperliquid Up/Down', series: 'KXHYPE15M', seriesList: ['KXHYPE15M'], spot: 'HYPE-USD', asset: 'HYPE', horizon: '15m' },
   { name: 'hyperliquid_1h_updown', label: 'Hyperliquid 1-Hour', series: 'KXHYPE', seriesList: ['KXHYPE'], spot: 'HYPE-USD', asset: 'HYPE', horizon: '1h', deep: 80 },
-  // ALL NO MARKETS - RETIRED (mirrored from the Mirror, 2026-11-30). The lane was "surgically
-  // irradicated" in DRY and never was here; this entry was the last thing still advertising it. The
-  // machinery below (booking paths, shadow scan, its own endpoints) is gated on no_lanes_enabled,
-  // which the boot migration at defaultState forces to false, so it could not trade - but an inert
-  // feature still OFFERED as a strategy is a trap: `state.no_lanes_enabled` can be POSTed back on
-  // via /api/no-lanes and would revive it. Removing it from LANES means it is not a strategy this
-  // server can run at all. Its historical rows stay in place (they are already excluded from the
-  // tallies, and DRY's archive migration keys on a state shape this book does not use).
-  // { name: 'all_no_markets', label: 'ALL NO MARKETS', series: null, seriesList: [], spot: null, asset: null, horizon: 'no-side' },
+  { name: 'all_no_markets', label: 'ALL NO MARKETS', series: null, seriesList: [], spot: null, asset: null, horizon: 'no-side' },
   { name: 'certainty', label: 'CERTAINTY (near-expiry, 90%+ win rate)', series: null, seriesList: [], spot: null, asset: null, horizon: 'certainty' },
 ];
 const LANE_BY_NAME = new Map(LANES.map(l => [l.name, l]));
@@ -809,11 +801,7 @@ function defaultState() {
   const allNoStart = 250;
   return {
     mode: 'live',
-    // RETIRED LANE DEFAULT (2026-11-30). This read `true` while the boot migration one line of
-    // purpose away forces it false - a default that says "enabled" for a feature that is supposed to
-    // be dead is how a retired lane comes back to life after someone touches the state file. The
-    // Mirror does not carry this lane at all; the default now matches reality.
-    no_lanes_enabled: false,
+    no_lanes_enabled: true,
     all_no: {
       live: { starting_balance: allNoStart, balance: allNoStart, positions: [], closed_trades: [], total_pnl: 0, entries: 0 },
       dry: { starting_balance: allNoStart, balance: allNoStart, positions: [], closed_trades: [], total_pnl: 0, entries: 0 },
