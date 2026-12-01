@@ -2190,6 +2190,101 @@ function tradesStats() {
   const wins = closed.filter(t => t.pnl > 0).length;
   return { by_fair_band, win_rate: closed.length ? Number((100 * wins / closed.length).toFixed(1)) : 0, wins, losses: closed.length - wins };
 }
+// SERIES REGISTRY (2026-12-01): the ONLY source of chart data on the dashboard. Each
+// series carries the internal expression it came from, the ledger seq, and a digest of
+// its own values, so the page cannot render a curve the server did not issue.
+function seriesDigest(labels, values, points) {
+  const pts = (points || []).map(p => Array.isArray(p) ? p.join(':') : String(p)).join(';');
+  return 'sha1:' + crypto.createHash('sha1')
+    .update((labels || []).join('\u0001') + '|' + (values || []).join(',') + '|' + pts)
+    .digest('hex').slice(0, 16);
+}
+function seriesFor(id, source, unit, labels, values, extra) {
+  const L = Array.isArray(labels) ? labels : [];
+  const V = (Array.isArray(values) ? values : []).map(Number);
+  const P = (extra && extra.points) || null;
+  return Object.assign({
+    id, source, unit, n: V.length ? V.length : (P ? P.length : 0),
+    labels: L, values: V,
+    first: V.length ? V[0] : null,
+    last: V.length ? V[V.length - 1] : null,
+    empty: V.length === 0 && !(P && P.length),
+    digest: seriesDigest(L, V, P),
+  }, extra || {});
+}
+
+function seriesPayload() {
+  const rows = state.live.closed || [];
+  const series = {};
+  // ---- per-strategy activity, ENUMERATED from the rows ----
+  const byStrategy = new Map();
+  for (const t of rows) {
+    const s = String(t.strategy || 'unattributed');
+    if (!byStrategy.has(s)) byStrategy.set(s, []);
+    byStrategy.get(s).push(t);
+  }
+  const activity = Array.from(byStrategy.keys()).sort().map(s => {
+    const list = byStrategy.get(s).slice().sort((a, b) =>
+      String(a.exit_timestamp || '').localeCompare(String(b.exit_timestamp || '')));
+    const wins = list.filter(t => Number(t.pnl) > 0).length;
+    const pnl = Number(list.reduce((a, t) => a + (Number(t.pnl) || 0), 0).toFixed(2));
+    const contracts = list.reduce((a, t) => a + (Number(t.quantity) || 0), 0);
+    const stamps = list.map(t => t.exit_timestamp).filter(Boolean).sort();
+    const a = {
+      strategy: s, trades: list.length, wins, losses: list.length - wins,
+      win_rate: list.length ? Number((100 * wins / list.length).toFixed(1)) : null,
+      pnl, contracts,
+      cents_per_contract: contracts ? Number((100 * pnl / contracts).toFixed(2)) : null,
+      first_at: stamps.length ? stamps[0] : null,
+      last_at: stamps.length ? stamps[stamps.length - 1] : null,
+      has_canvas: LANES.find(l => l.name === s) != null,
+    };
+    // THE SERIES ITSELF - cumulative P&L from settled rows
+    let run = 0;
+    const lbls = list.map(t => String(t.exit_timestamp || '').replace('T', ' ').slice(5, 16));
+    const vals = list.map(t => { run += Number(t.pnl) || 0; return Number(run.toFixed(2)); });
+    series['spark-' + s] = seriesFor('spark-' + s,
+      'union rows where strategy==\"' + s + '\" (' + list.length + ' settled)',
+      '$', lbls, vals,
+      { strategy: s, trades: a.trades, pnl: a.pnl, win_rate: a.win_rate });
+    return a;
+  });
+  // ---- headline + feed charts (all from state the script already holds) ----
+  // Cumulative P&L across all strategies
+  const allClosed = rows.slice().sort((a, b) => 
+    String(a.exit_timestamp || '').localeCompare(String(b.exit_timestamp || '')));
+  const allLbls = allClosed.map(t => String(t.exit_timestamp || '').replace('T', ' ').slice(5, 16));
+  let allRun = 0;
+  const allVals = allClosed.map(t => { allRun += Number(t.pnl) || 0; return Number(allRun.toFixed(2)); });
+  series.pnlChart = seriesFor('pnlChart',
+    'all settled rows - one point per settlement', '$', allLbls, allVals);
+  // Per-day P&L curve
+  const byDay = new Map();
+  for (const t of rows) {
+    const d = String(t.exit_timestamp || '').slice(0, 10);
+    if (!d) continue;
+    byDay.set(d, (byDay.get(d) || 0) + (Number(t.pnl) || 0));
+  }
+  const dayLabels = Array.from(byDay.keys()).sort();
+  let dayRun = 0;
+  const dayVals = dayLabels.map(d => { dayRun += byDay.get(d); return Number(dayRun.toFixed(2)); });
+  series.accountChart = seriesFor('accountChart',
+    'daily P&L curve - one point per settling day', '$', dayLabels, dayVals);
+  // ---- ensure every LANE has a series, even if empty ----
+  for (const lane of LANES) {
+    const id = 'spark-' + lane.name;
+    if (series[id]) continue;
+    series[id] = seriesFor(id,
+      'union rows where strategy==\"' + lane.name + '\" (0 settled)',
+      '$', [], [], { strategy: lane.name, trades: 0, pnl: 0, win_rate: null });
+  }
+  return {
+    at: new Date().toISOString(), seq: LEDGER_SEQ, book: 'live',
+    count: Object.keys(series).length,
+    series, activity,
+  };
+}
+
 
 async function modePayload(book) {
   let live = null;
@@ -3286,6 +3381,8 @@ if (p === '/api/calibration') {
     };
   } catch (e) { snap.superbrain_live_gate = { error: String(e.message || e) }; }
   return json(res, snap);
+if (p === '/api/series') return json(res, seriesPayload());
+
 }
   if (p === '/api/shards') return json(res, { cash: LO.cash(), shards: LO.shards ? LO.shards() : [] })
  if (p === '/api/ops/sync-cash' && method === 'POST') {
