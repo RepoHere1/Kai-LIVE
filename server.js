@@ -1800,6 +1800,9 @@ function bookLiveExit(pos, qty, exitPrice, feePerContract, reason) {
   noteClipOutcome(pnl);
   log('live_exit', { strategy: pos.strategy, market: pos.market_id, side: pos.side, qty: qtyX, entry: pos.entry_price, exit: exitPrice, reason, pnl, fees: trade.fees });
   broadcast('strategy', pos.strategy + ' exit ' + pos.market_id + ' @ ' + exitPrice + ' pnl ' + pnl);
+  broadcast('position', pos.market_id); // Real-time position updated/closed
+  broadcast('fill', pos.market_id); // Real-time fill event
+  broadcast('account', 'exit'); // Account balance/positions changed
   Promise.resolve(persistTrade(trade)).catch(() => {});
   save();
 }
@@ -1901,6 +1904,9 @@ function closeLivePosition(pos, exitPrice, reason, result) {
   noteClipOutcome(pnl);
   log('live_close', { strategy: pos.strategy, market: pos.market_id, side: pos.side, entry: pos.entry_price, exit: exitPrice, reason, pnl, result: result || '', fill_quality: fillQuality });
   broadcast('strategy', pos.strategy + ' exit ' + pos.market_id + ' @ ' + exitPrice + ' pnl ' + pnl);
+  broadcast('position', pos.market_id); // Real-time position closed
+  broadcast('fill', pos.market_id); // Real-time fill/settlement event
+  broadcast('account', 'settled'); // Account balance/positions changed
   fireWebhooks('trade_exit', { market_id: pos.market_id, side: pos.side, strategy: pos.strategy, entry_price: pos.entry_price, exit_price: exitPrice, pnl, reason, timestamp: new Date().toISOString() });
   // Persist to SQLite
   persistTrade(trade);
@@ -1975,10 +1981,12 @@ async function markLivePositions() {
       // (bandDisaster / stop_loss exits intentionally removed.)
     }
   }
+  if (tickers.length > 0) broadcast('position', 'marked'); // Real-time position marks/quotes updated
 }
 
 async function engineTick() {
   await LO.reconcile();
+  broadcast('account', 'reconciled'); // Real-time account synced with Kalshi
   await markLivePositions();
   // all_no is not a series lane: it has no series of its own and gets probed
   // by its own scanner. Running it through activeQuote here only overwrote
