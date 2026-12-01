@@ -2299,6 +2299,11 @@ let LEDGER_DATA = null;
 // explicitly EMPTY one - never a half-built object with missing numbers, because a panel full of
 // undefined is exactly the empty-default failure this project keeps having to remove.
 function ledgerStats() {
+  // SELF-HEALING KICK (2026-12-01). The timer should have built this already; if it has not - a failed
+  // first build, a slow DB, a restart race - fire one now and serve the empty ledger for this request.
+  // The next payload carries the real one. Without this, a single failed build left the panel empty
+  // until the next timer tick and looked like the panel was broken.
+  if (!LEDGER_DATA) { try { refreshLedger(false); } catch (e) { } }
   return LEDGER_DATA || {
     seq: 0, at: null,
     execution: 'REAL MONEY - LIVE fills at real quotes; settlements from real Kalshi results',
@@ -2317,6 +2322,10 @@ setTimeout(() => { refreshLedger(true); }, 2500);
 async function refreshLedger(force) {
   try {
     const rows = await dbAll("SELECT id, market_id, side, strategy, entry_price, exit_price, quantity, pnl, fee_paid, exit_reason, exit_timestamp FROM trades");
+    // PROOF OF LIFE (2026-12-01): without this, a ledger that never builds and a ledger that builds
+    // empty look identical from outside - which is exactly why the panel sat on its fallback while I
+    // looked at the payload. One line in the boot log settles it.
+    if (!LEDGER_DATA) console.log('[ledger] first build: ' + rows.length + ' rows read from the DB');
     // ALL NO IS BACK ON (operator order 2026-12-01), SO IT IS COUNTED, NOT EXCLUDED. This ledger
     // previously dropped these rows and called them retired; with the lane restored that would have
     // hidden the very book the operator is watching. The union is now the tally, and the split is
@@ -2362,7 +2371,7 @@ async function refreshLedger(force) {
         id: last.id || null, market_id: last.market_id || null, strategy: last.strategy || null,
         side: last.side || null, pnl: Number(last.pnl) || 0, at: last.exit_timestamp || null,
       } : null,
-      version: live.length + ':' + ((last && (last.id || last.exit_timestamp)) || 'none') + ':' + pnlPub + ':' + retired.length,
+      version: rows.length + ':' + ((last && (last.id || last.exit_timestamp)) || 'none') + ':' + pnlPub + ':' + allNo.length,
     };
     if (!force && st.version === LEDGER_VERSION) return;
     LEDGER_VERSION = st.version;
@@ -2370,7 +2379,10 @@ async function refreshLedger(force) {
     LEDGER_DATA = st;
     try { broadcast('ledger', JSON.stringify(st)); } catch (e) { }
   } catch (e) {
-    // A ledger that cannot be built must never break a booking path or the payload.
+    // A ledger that cannot be built must never break a booking path or the payload - but the reason
+    // must be VISIBLE. This used to log through log() inside another try/catch, which swallowed the
+    // error and left a silently empty panel; the reason now goes to stderr, where the boot log has it.
+    console.error('[ledger] refresh failed: ' + String(e && e.stack || e));
     try { log('ledger_refresh_failed', { error: String(e && e.message || e) }); } catch (e2) { }
   }
 }
