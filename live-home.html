@@ -1823,7 +1823,14 @@ function paint(s) {
       var snapErr = (s.accounts && s.accounts.live && s.accounts.live.snapshot_error) || null;
       // If balance is null, show Kalshi error first (rate-limited, offline, etc)
       if (s.balance == null && snapErr) {
-        ageEl.textContent = '- Kalshi: ' + snapErr;
+        // Parse error to show user-friendly message (HTTP 429 → "rate-limited")
+        var msg = String(snapErr);
+        if (msg.includes('429') || msg.includes('too_many_requests')) msg = 'rate-limited by Kalshi';
+        else if (msg.includes('timeout')) msg = 'Kalshi timeout - retrying';
+        else if (msg.includes('403') || msg.includes('Forbidden')) msg = 'auth error';
+        else if (msg.includes('Connection') || msg.includes('ECONNREFUSED')) msg = 'connection failed';
+        else msg = msg.slice(0, 60); // truncate other errors
+        ageEl.textContent = '- ' + msg;
         ageEl.style.color = '#ff5555';
       }
       else if (age == null || age < 0) { ageEl.textContent = '- syncing...'; ageEl.style.color = ''; }
