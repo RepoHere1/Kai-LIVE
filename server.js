@@ -2281,6 +2281,98 @@ function backtestRoster() {
   }
 }
 
+// ==========================================================================================
+// THE SETTLEMENT LEDGER (ported from the Mirror, 2026-11-30). Operator: "the LIVE needs do whatever
+// needs doing so its ready for cash" - this panel was item one.
+//
+// WHY IT IS BUILT FROM THE DATABASE, NOT FROM THE IN-MEMORY BOOK. The Mirror's ledgerStats() reads six
+// accessors that exist only there (scannerBook, laneCash, scannerSettledCash, deployed,
+// scannerDeployed, closedBalance). LIVE does not share that book API, and inventing parallel versions
+// just to feed one panel is how two servers drift. `trades` is the record BOTH have, it is deduped and
+// identity-indexed, and it carries every field this needs.
+//
+// THE RETIRED ALL NO ROWS ARE EXCLUDED AND NAMED, NOT SILENTLY AVERAGED IN. On this book that matters
+// more than on the Mirror: 186 of LIVE's 190 trades are the retired all_no_markets lane. Including
+// them would make the ledger read as a fat book with a 34% win rate, when the truth is that the live
+// lanes have barely traded. The count is published in books.retired so the exclusion is visible rather
+// than assumed - the same principle as the honest tile defaults.
+// ==========================================================================================
+let LEDGER_SEQ = 0;
+let LEDGER_VERSION = '';
+let LEDGER_DATA = null;
+// Synchronous for the payload builder, which may not await. Returns the last good ledger, or an
+// explicitly EMPTY one - never a half-built object with missing numbers, because a panel full of
+// undefined is exactly the empty-default failure this project keeps having to remove.
+function ledgerStats() {
+  return LEDGER_DATA || {
+    seq: 0, at: null,
+    execution: 'REAL MONEY - LIVE fills at real quotes; settlements from real Kalshi results',
+    source: 'server-authoritative union ledger (LIVE lanes + scanner); retired ALL NO rows excluded',
+    trades: 0, wins: 0, losses: 0, win_rate: null, pnl: 0, contracts: 0,
+    contracts_per_trade: null, cents_per_contract: null, cents_per_trade: null, fees: 0,
+    today: { trades: 0, wins: 0, pnl: 0, win_rate: null },
+    books: { lanes: { trades: 0, pnl: 0, open: 0 }, retired: { trades: 0, pnl: 0, label: 'ALL NO (retired)' } },
+    open_positions: 0, last_trade: null, version: 'empty',
+  };
+}
+// REFRESH ON A TIMER, broadcast only on change: the page is pushed the moment the money moves and is
+// never sent the same ledger twice. A short delay for the first build so the DB is warm.
+setInterval(() => { refreshLedger(false); }, 15000);
+setTimeout(() => { refreshLedger(true); }, 2500);
+async function refreshLedger(force) {
+  try {
+    const rows = await dbAll("SELECT id, market_id, side, strategy, entry_price, exit_price, quantity, pnl, fee_paid, exit_reason, exit_timestamp FROM trades");
+    const retired = rows.filter(t => String(t.strategy || '') === 'all_no_markets');
+    const live = rows.filter(t => String(t.strategy || '') !== 'all_no_markets');
+    const wins = live.filter(t => Number(t.pnl) > 0).length;
+    const pnl = live.reduce((a, t) => a + (Number(t.pnl) || 0), 0);
+    const fees = live.reduce((a, t) => a + (Number(t.fee_paid) || 0), 0);
+    const contracts = live.reduce((a, t) => a + (Number(t.quantity) || 0), 0);
+    const pnlPub = Number(pnl.toFixed(2));
+    const day = new Date().toISOString().slice(0, 10);
+    const today = live.filter(t => String(t.exit_timestamp || '').slice(0, 10) === day);
+    const tw = today.filter(t => Number(t.pnl) > 0).length;
+    const sorted = live.slice().sort((a, b) => String(a.exit_timestamp || '').localeCompare(String(b.exit_timestamp || '')));
+    const last = sorted.length ? sorted[sorted.length - 1] : null;
+    const retPnl = retired.reduce((a, t) => a + (Number(t.pnl) || 0), 0);
+    const openN = (state.live && state.live.positions) ? state.live.positions.length : 0;
+    const st = {
+      seq: 0, at: new Date().toISOString(),
+      execution: 'REAL MONEY - LIVE fills at real quotes; settlements from real Kalshi results',
+      source: 'server-authoritative union ledger (LIVE lanes + scanner); retired ALL NO rows excluded',
+      trades: live.length, wins, losses: live.length - wins,
+      win_rate: live.length ? Number((100 * wins / live.length).toFixed(1)) : null,
+      pnl: pnlPub, contracts,
+      contracts_per_trade: live.length ? Number((contracts / live.length).toFixed(2)) : null,
+      cents_per_contract: contracts ? Number((100 * pnlPub / contracts).toFixed(2)) : null,
+      cents_per_trade: live.length ? Number((100 * pnlPub / live.length).toFixed(2)) : null,
+      fees: Number(fees.toFixed(2)),
+      today: {
+        trades: today.length, wins: tw,
+        pnl: Number(today.reduce((a, t) => a + (Number(t.pnl) || 0), 0).toFixed(2)),
+        win_rate: today.length ? Number((100 * tw / today.length).toFixed(1)) : null,
+      },
+      books: {
+        lanes: { trades: live.length, pnl: pnlPub, open: openN },
+        retired: { trades: retired.length, pnl: Number(retPnl.toFixed(2)), label: 'ALL NO (retired - excluded from the tallies above)' },
+      },
+      open_positions: openN,
+      last_trade: last ? {
+        id: last.id || null, market_id: last.market_id || null, strategy: last.strategy || null,
+        side: last.side || null, pnl: Number(last.pnl) || 0, at: last.exit_timestamp || null,
+      } : null,
+      version: live.length + ':' + ((last && (last.id || last.exit_timestamp)) || 'none') + ':' + pnlPub + ':' + retired.length,
+    };
+    if (!force && st.version === LEDGER_VERSION) return;
+    LEDGER_VERSION = st.version;
+    st.seq = ++LEDGER_SEQ;
+    LEDGER_DATA = st;
+    try { broadcast('ledger', JSON.stringify(st)); } catch (e) { }
+  } catch (e) {
+    // A ledger that cannot be built must never break a booking path or the payload.
+    try { log('ledger_refresh_failed', { error: String(e && e.message || e) }); } catch (e2) { }
+  }
+}
 function snapshotPayload(book, preloaded) {
   const b = book || 'live';
   const live = preloaded?.live || { book: 'live', cash: 0, equity: 0, curve: { labels: [], pnl: [] }, clock_sync_issue: false };
@@ -2314,6 +2406,7 @@ function snapshotPayload(book, preloaded) {
       // history against the rules in ./strategies/*.js and never reads a book or a database. That is
       // why these numbers are the same object of study on both servers, and why carrying them over is
       // not a claim about LIVE's own trading.
+      ledger: ledgerStats(),
       backtest_roster: backtestRoster(),
       strategy_accounting: {
         lanes: LANES.length,

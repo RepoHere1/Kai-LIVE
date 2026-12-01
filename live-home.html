@@ -524,6 +524,33 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
   </div>
 </div>
 
+  <!-- ============ authoritative LIVE ledger (ported 2026-11-30) ============ -->
+  <!-- The server pushes this over SSE (event: ledger) whenever the money changes; the page never
+       recounts a snapshot array. execution says REAL MONEY because LIVE fills are real.
+       Every cell defaults to an ellipsis, never to a number: a default that looks like data is how a
+       broken paint came to look like a loaded page earlier in this project. -->
+  <div class="panel" id="ledgerPanel" style="margin-bottom:12px">
+    <div class="ph">
+      <h2>Live settlement ledger</h2>
+      <span class="note"><span class="pill ok" id="ledgerPill">LIVE &middot; REAL MONEY</span>
+      &middot; server-authoritative union of the LIVE lanes and the scanner book
+      &middot; the retired ALL NO rows are excluded and named, not averaged in</span>
+    </div>
+    <div class="pb">
+      <div class="cstats" style="grid-template-columns:repeat(auto-fit,minmax(110px,1fr));margin:0 0 10px">
+        <div><b id="ledTrades">&hellip;</b><span>settled trades</span></div>
+        <div><b id="ledWinRate">&hellip;</b><span>win rate</span></div>
+        <div><b id="ledPnl">&hellip;</b><span>realized P&amp;L</span></div>
+        <div><b id="ledCents">&hellip;</b><span id="ledCentsNote">&cent;/contract</span></div>
+        <div><b id="ledCash">&hellip;</b><span>closed balance</span></div>
+        <div><b id="ledOpen">&hellip;</b><span>open</span></div>
+        <div><b id="ledToday">&hellip;</b><span>today P&amp;L</span></div>
+        <div><b id="ledSeq">&hellip;</b><span>refresh # (this boot)</span></div>
+      </div>
+      <div class="mono" style="font-size:11.5px;color:var(--faint)" id="ledgerBooks">waiting for the server ledger&hellip;</div>
+    </div>
+  </div>
+
   <!-- ============ RESEARCH STRATEGIES - all of them, not just the lanes (ported 2026-11-30) ======= -->
   <!-- The cards are the live LANES you can start and stop; these are the RESEARCH strategies that
        backtest.js grades over settled Kalshi markets. The tape's BACKTEST line prints the same file,
@@ -1608,6 +1635,7 @@ es.onmessage = e => {
 // Event-driven tally: the server pushes a snapshot event the moment the
 // Kalshi numbers move, so the page refetches exactly when there is
 // something new. The interval below is fallback only.
+es.addEventListener('ledger', e => { try { paintLedger(JSON.parse(e.data)); } catch (err) { } });
 es.addEventListener('snapshot', () => { refresh(); });
   let _sr = 0;
   function streamRefresh() { const now = Date.now(); if (now - _sr < 2000) return; _sr = now; safeRun(refreshFeeds, 'sse-feed'); if (typeof refresh === 'function') try { refresh(); } catch (e) { } }
@@ -1883,6 +1911,9 @@ function paint(s) {
       : ('of ' + laneN + ' available'));
   }
   paintBacktestRoster(s.backtest_roster);
+  // THE LEDGER IS AUTHORITATIVE for the panel below it. Painted from the payload's own ledger field,
+  // which the server rebuilds from the database and re-pushes whenever the money changes.
+  paintLedger(s.ledger);
 
   set('tUptime', Math.floor((s.uptime_sec || 0) / 60) + 'm');
 
@@ -1920,7 +1951,56 @@ function paintStrategyPerformance(cards) {
   }).join('');
 }
 
-// RESEARCH ROSTER (ported from the Mirror, 2026-11-30). The cards are the LANES you can start and
+// LIVE SETTLEMENT LEDGER PAINTER (ported from the Mirror, 2026-11-30).
+// DIVERGENCE FROM THE MIRROR, deliberate and important: DRY's paintLedger() also repaints the HEADLINE
+// TILES at the end (tBalance, tLivePos, tExposure, tKalshiPnl, ...) because on the Mirror the ledger is
+// the single source for them. On THIS page those tiles are already written by paint() from the live
+// Kalshi account, and they carry information the ledger does not have - the sync age ("updated 9s
+// ago") and the ghost-row breakdown ("0 held - 7 flat rows"). Letting a ledger-derived variant
+// overwrite them would silently delete the freshness truth from a book holding real money. So this
+// paints the ledger PANEL and nothing else.
+function paintLedger(led) {
+  if (!led) return;
+  const put = (id, v, cls) => {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = v;
+    if (cls !== undefined) el.className = cls;
+  };
+  const today = led.today || {};
+  const dash = '\u2014';
+  const pctTxt = function (v) { return (v == null) ? dash : (Number(v).toFixed(1) + '%'); };
+  // HONEST TALLIES: with nothing settled, "0%" reads as "measured zero wins" when the truth is "no
+  // sample yet", and cents/contract would print a confident "+0.00c". Both print an em dash instead.
+  const hasTrades = Number(led.trades || 0) > 0;
+  put('ledTrades', led.trades == null ? dash : led.trades);
+  put('ledWinRate', (!hasTrades || led.win_rate == null) ? dash : pctTxt(led.win_rate));
+  put('ledPnl', money(led.pnl), sgn(led.pnl));
+  const cpc = (led.cents_per_contract == null) ? null : Number(led.cents_per_contract);
+  put('ledCents', (!hasTrades || cpc == null) ? dash : ((cpc >= 0 ? '+' : '') + cpc.toFixed(2) + 'c'));
+  const centsNote = $('ledCentsNote');
+  if (centsNote) {
+    centsNote.textContent = (led.contracts == null)
+      ? '\u00a2/contract'
+      : ('\u00a2/contract \u00b7 ' + led.contracts + ' contracts');
+  }
+  put('ledCash', money(led.cash == null ? led.closed_balance : led.cash));
+  put('ledOpen', led.open_positions == null ? dash : led.open_positions);
+  put('ledToday', money(today.pnl), sgn(today.pnl));
+  put('ledSeq', '#' + (led.seq || 0));
+  // THE BOOKS LINE, with the exclusion NAMED. On this book the retired ALL NO lane is most of the
+  // trade history, so a reader must be able to see that it was left out rather than averaged in.
+  const b = led.books || {}, lane = b.lanes || {}, ret = b.retired || {};
+  put('ledgerBooks',
+    'lanes ' + (lane.trades || 0) + ' closed / ' + money(lane.pnl) +
+    (lane.open != null ? (' / ' + lane.open + ' open') : '') +
+    '  \u00b7  excluded: ' + (ret.trades || 0) + ' retired ALL NO rows (' + money(ret.pnl) + ')' +
+    '  \u00b7  ' + (led.contracts != null
+      ? (led.contracts + ' contracts settled (' + (led.contracts_per_trade != null ? led.contracts_per_trade : '?') + ' per trade)  \u00b7  ')
+      : '') +
+    (led.execution || 'REAL MONEY'));
+}
+
 // stop; this lists the RESEARCH strategies backtest.js grades over settled Kalshi markets - a
 // different population, and the reason a tile reading "9 of 9 available" sat beside a tape reading
 // "11 strategies" and looked like a contradiction. It reads the same backtest_results.json the tape
