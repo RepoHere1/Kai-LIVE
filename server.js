@@ -4298,7 +4298,24 @@ async function scanCertaintyCandidates(cfgIn) {
       continue;
     }
     const tau2 = (new Date(qq.close_time).getTime() - Date.now()) / 1000;
-    const cands = certainty.buildCandidates({ q: qq, spot: item.spot, tau: tau2, perSecVol: item.perSec, points: item.points }, cfg);
+    // VACCINE GATE (2026-12-01): compute the adjusted probability from shadow buckets
+    // to wire measured evidence into the certainty lane's cold-empirical haircut.
+    let vaccineAdj = null;
+    for (const side of ['NO', 'YES']) {
+      const claimed = side === 'NO' ? (1 - certainty.PROB_CAP) : certainty.PROB_CAP;  // provisional fair
+      const price = side === 'NO' ? (qq.no_bid || qq.no_ask) : (qq.yes_bid || qq.yes_ask);
+      if (price && Number.isFinite(price)) {
+        const gate = CALIB.gate({
+          ticker: qq.ticker, side, strategy: 'certainty',
+          claimed, price, minEdge: 0.01  // loose gate, just to get the adjusted rate
+        });
+        if (gate.adjusted && Number.isFinite(gate.adjusted)) {
+          vaccineAdj = gate.adjusted;
+          break;  // use the first valid side's adjusted rate
+        }
+      }
+    }
+    const cands = certainty.buildCandidates({ q: qq, spot: item.spot, tau: tau2, perSecVol: item.perSec, points: item.points, vaccineAdjusted: vaccineAdj }, cfg);
     const best = certainty.bestCandidate(cands);
     if (!best) continue;
     best.asset = item.asset;

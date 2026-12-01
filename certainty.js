@@ -245,11 +245,19 @@ function settlementEstimate(points, tauSec, spotNow, windowSec) {
 // side); for a strike BELOW it, YES survives unless a DOWN move happens. Each
 // side is priced against its OWN tail, because the two sides fail in
 // OPPOSITE directions - a NO candidate on a high strike dies in an UP move.
+//
+// VACCINE INTEGRATION (2026-12-01): when empirical tail evidence is cold (empN < 40),
+// use the vaccine-adjusted probability (measured from shadows) instead of a constant
+// haircut. This breaks the deadlock: require_empirical rejects trades → no settlements →
+// empirical stays null → constant 0.97 haircut is too pessimistic → gate stays cold.
+// Now: use adjusted rate from shadow buckets → gate warms → real trades settle →
+// empirical evidence accumulates naturally.
 function certaintyProbability(input) {
   const {
     spot, strike, tauSec, perSecVol,
     volMultiplier = VOL_MULT, basisPct = BASIS_PCT,
     points = null, windowSec = 60, settleWindowSec = SETTLE_WINDOW_SEC,
+    vaccineAdjusted = null,  // calibration.gate().adjusted from shadow buckets
   } = input || {};
   const S = Number(spot), K = Number(strike), tau = Number(tauSec), sv = Number(perSecVol);
   if (!(S > 0) || !(K > 0) || !(tau >= 0) || !(sv > 0)) {
@@ -305,8 +313,13 @@ function certaintyProbability(input) {
 
   // EACH SIDE takes the MORE PESSIMISTIC of its own two estimates. Never the
   // kinder one, and never the other side's evidence.
-  let pYes = pEmpYes != null ? Math.min(pGaussYes, pEmpYes) : pGaussYes * 0.97;
-  let pNo = pEmpNo != null ? Math.min(pGaussNo, pEmpNo) : pGaussNo * 0.97;
+  // VACCINE INTEGRATION: when empirical tail is cold, use vaccine-adjusted rate
+  // (measured from shadow buckets) instead of constant 0.97 haircut.
+  const empColdHaircut = (vaccineAdjusted != null && Number.isFinite(vaccineAdjusted) && vaccineAdjusted > 0)
+    ? vaccineAdjusted  // use measured evidence from shadows
+    : 0.97;             // fallback to conservative constant
+  let pYes = pEmpYes != null ? Math.min(pGaussYes, pEmpYes) : pGaussYes * empColdHaircut;
+  let pNo = pEmpNo != null ? Math.min(pGaussNo, pEmpNo) : pGaussNo * empColdHaircut;
   pYes = Math.max(0, Math.min(PROB_CAP, pYes));
   // The other side is capped too: "we never saw it move" must never become a
   // claim of 100% certainty.
@@ -326,6 +339,8 @@ function certaintyProbability(input) {
     pEmp: pEmpYes == null ? null : Number(pEmpYes.toFixed(4)),
     pEmpNo: pEmpNo == null ? null : Number(pEmpNo.toFixed(4)),
     empDetail, empN,
+    vaccineAdjusted: vaccineAdjusted == null ? null : Number(Number(vaccineAdjusted).toFixed(4)),
+    empColdHaircut: empN >= MIN_EMPIRICAL ? null : Number(empColdHaircut.toFixed(4)),
     volMultiplier, basisPct,
   };
 }
