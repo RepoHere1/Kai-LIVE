@@ -91,6 +91,55 @@ function BalTxt($v) {
   if ($null -eq $v) { return '?' }
   return ([Math]::Round([double]$v, 2)).ToString()
 }
+# MONEY ON EVERY TRADE LINE (ported from the Mirror, 2026-11-30). Operator: "in this kind of tape line
+# put the $ amount loss win in it so its easy to see". A CLOSE line reports money that has already
+# moved; an ENTER or SHADOW OPEN line is a trade whose two outcomes are fixed the moment it opens, and
+# neither used to be on the tape - the quantity had to be multiplied by the price in your head to see
+# what was at stake. Every one of these helpers prints '?' or 'n/a' rather than a guessed number, which
+# is the rule this tape has been cleaned by: a made-up figure is worse than a stated absence.
+#
+#     WON +$3.34 /ct      LOST -$4.63      FLAT $0.00  stake $7.60
+#     risk -$7.40 / win +$2.60
+#
+# A shadow is a one-contract observation, so its money is per contract and says so (/ct).
+function MoneyTxt($pnl, $perContract) {
+  $suffix = if ($perContract) { '/ct' } else { '' }
+  if ($null -eq $pnl) { return ("n/a{0}" -f $suffix) }   # no result recorded is not $0.00
+  $v = 0.0
+  try { $v = [double]$pnl } catch { return ("n/a{0}" -f $suffix) }
+  $amt = '{0:0.00}' -f [Math]::Round([Math]::Abs($v), 2)
+  if ($v -gt 0) { return ("WON +`${0}{1}" -f $amt, $suffix) }
+  if ($v -lt 0) { return ("LOST -`${0}{1}" -f $amt, $suffix) }
+  return ("FLAT `${0}{1}" -f $amt, $suffix)
+}
+# The stake is the dollars actually committed. The row's own `cost` is authoritative; the fallback
+# (qty x entry) is only for a row that lacks it, and '?' is printed rather than a number when neither
+# exists - a guessed stake would be exactly the kind of quiet lie this tape has been cleaned of.
+function StakeTxt($row) {
+  $c = $null
+  if ($null -ne $row.cost) { try { $c = [double]$row.cost } catch { $c = $null } }
+  if ($null -eq $c -or $c -le 0) {
+    try { $c = [double]$row.quantity * [double]$row.entry_price } catch { $c = $null }
+  }
+  if ($null -eq $c -or $c -le 0) { return 'stake ?' }
+  return ("stake `${0}" -f ('{0:0.00}' -f [Math]::Round($c, 2)))
+}
+# THE MONEY ON AN ENTRY: for a contract bought at price p, quantity q, it returns q*(1-p) if it
+# settles for the side and costs q*p if it does not. Both are printed, so a line reads
+#     risk -$7.40 / win +$2.60
+# and there is nothing left to work out. Gross, before fees, because fees are not known per-row at
+# entry time and a made-up number would be worse than a stated one.
+function OutcomeTxt($row) {
+  $q = 0.0; $p = 0.0
+  try { $q = [double]$row.quantity; $p = [double]$row.entry_price } catch { }
+  if ($q -le 0 -or $p -le 0) { return 'risk ? / win ?' }
+  $risk = $null
+  if ($null -ne $row.cost) { try { $risk = [double]$row.cost } catch { $risk = $null } }
+  if ($null -eq $risk -or $risk -le 0) { $risk = $q * $p }
+  $win = $q - $risk            # qty*(1-price) exactly when cost == qty*price
+  return ("risk -`${0} / win +`${1}" -f ('{0:0.00}' -f $risk), ('{0:0.00}' -f $win))
+}
+
 function Line([string]$color, [string]$text) {
   Write-Host ("[{0}][{1}] " -f (Get-Date -Format 'HH:mm:ss'), $Cfg.Tag) -NoNewline -ForegroundColor DarkGray
   Write-Host $text -ForegroundColor $color
@@ -122,7 +171,7 @@ while ($true) {
     foreach ($p in @($nb.open_rows)) {
       if (-not $knownOpen[$p.id]) {
         $knownOpen[$p.id] = $true
-        Line 'Yellow' ("ENTER {0} {1} in={2} qty={3} fair={4} edge={5}" -f $p.market_id, $p.side, $p.entry_price, $p.quantity, $p.entry_fair, [Math]::Round([double]$p.edge, 4))
+        Line 'Yellow' ("ENTER {0} {1} in={2} qty={3} fair={4} edge={5}  {6}  {7}" -f $p.market_id, $p.side, $p.entry_price, $p.quantity, $p.entry_fair, [Math]::Round([double]$p.edge, 4), (OutcomeTxt $p), (StakeTxt $p))
       }
     }
     foreach ($t in @($nb.closed_rows)) {
@@ -200,7 +249,7 @@ while ($true) {
         $knownShadow[$sk] = $true
         if (-not $shadowSeeded) { continue }
         if ($e.kind -eq 'SHADOW_OPEN') {
-          Line 'DarkMagenta' ("SHADOW OPEN {0} {1} @{2} claimed={3} adj={4} [{5}]" -f $e.market_id, $e.side, $e.price, $e.claimed, $e.adjusted, $e.strategy)
+          Line 'DarkMagenta' ("SHADOW OPEN {0} {1} @{2} claimed={3} adj={4} [{5}]  {6}" -f $e.market_id, $e.side, $e.price, $e.claimed, $e.adjusted, $e.strategy, (OutcomeTxt ([pscustomobject]@{ quantity = 1; entry_price = $e.price; cost = $e.price })))
         } else {
           # OPERATOR SPEC (2026-11-07; color law 2026-11-11): a settled shadow
           # keeps its full text, but the color IS the verdict - WIN prints
