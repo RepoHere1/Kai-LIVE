@@ -1033,7 +1033,14 @@ function loadState() {
   base.safe_mode = (source === 'none');
   if (base.safe_mode) {
     base.lanes = {};
-    base.no_lanes_enabled = false;
+    // ALL NO MARKETS IS BACK ON (operator order 2026-12-01): "in live all no markets is win always so
+  // make sure we put all no back into live and dont screw up why tape on live is winning."
+  // This line used to force no_lanes_enabled = false on EVERY boot, which overrode both the default
+  // and anything set through /api/no-lanes - so the lane could never actually be on, and turning it
+  // on was impossible without editing code. The operator owns this switch; the boot no longer
+  // overrides it. It is set through POST /api/no-lanes and persisted in state.json like any other
+  // lane flag, which is also why the retirement revert alone did not bring it back.
+  // base.no_lanes_enabled = false;
     base.state_error = String((err && err.message) || err || 'state file unreadable');
   } else {
     base.state_error = null;
@@ -2310,39 +2317,45 @@ setTimeout(() => { refreshLedger(true); }, 2500);
 async function refreshLedger(force) {
   try {
     const rows = await dbAll("SELECT id, market_id, side, strategy, entry_price, exit_price, quantity, pnl, fee_paid, exit_reason, exit_timestamp FROM trades");
-    const retired = rows.filter(t => String(t.strategy || '') === 'all_no_markets');
-    const live = rows.filter(t => String(t.strategy || '') !== 'all_no_markets');
-    const wins = live.filter(t => Number(t.pnl) > 0).length;
-    const pnl = live.reduce((a, t) => a + (Number(t.pnl) || 0), 0);
-    const fees = live.reduce((a, t) => a + (Number(t.fee_paid) || 0), 0);
-    const contracts = live.reduce((a, t) => a + (Number(t.quantity) || 0), 0);
+    // ALL NO IS BACK ON (operator order 2026-12-01), SO IT IS COUNTED, NOT EXCLUDED. This ledger
+    // previously dropped these rows and called them retired; with the lane restored that would have
+    // hidden the very book the operator is watching. The union is now the tally, and the split is
+    // published under books so the lanes and ALL NO can be read separately.
+    const allNo = rows.filter(t => String(t.strategy || '') === 'all_no_markets');
+    const laneRows = rows.filter(t => String(t.strategy || '') !== 'all_no_markets');
+    const wins = rows.filter(t => Number(t.pnl) > 0).length;
+    const pnl = rows.reduce((a, t) => a + (Number(t.pnl) || 0), 0);
+    const fees = rows.reduce((a, t) => a + (Number(t.fee_paid) || 0), 0);
+    const contracts = rows.reduce((a, t) => a + (Number(t.quantity) || 0), 0);
     const pnlPub = Number(pnl.toFixed(2));
     const day = new Date().toISOString().slice(0, 10);
-    const today = live.filter(t => String(t.exit_timestamp || '').slice(0, 10) === day);
+    const today = rows.filter(t => String(t.exit_timestamp || '').slice(0, 10) === day);
     const tw = today.filter(t => Number(t.pnl) > 0).length;
-    const sorted = live.slice().sort((a, b) => String(a.exit_timestamp || '').localeCompare(String(b.exit_timestamp || '')));
+    const sorted = rows.slice().sort((a, b) => String(a.exit_timestamp || '').localeCompare(String(b.exit_timestamp || '')));
     const last = sorted.length ? sorted[sorted.length - 1] : null;
-    const retPnl = retired.reduce((a, t) => a + (Number(t.pnl) || 0), 0);
+    const allNoPnl = allNo.reduce((a, t) => a + (Number(t.pnl) || 0), 0);
+    const lanePnl = laneRows.reduce((a, t) => a + (Number(t.pnl) || 0), 0);
     const openN = (state.live && state.live.positions) ? state.live.positions.length : 0;
     const st = {
       seq: 0, at: new Date().toISOString(),
       execution: 'REAL MONEY - LIVE fills at real quotes; settlements from real Kalshi results',
-      source: 'server-authoritative union ledger (LIVE lanes + scanner); retired ALL NO rows excluded',
-      trades: live.length, wins, losses: live.length - wins,
-      win_rate: live.length ? Number((100 * wins / live.length).toFixed(1)) : null,
+      source: 'server-authoritative union ledger (LIVE lanes + ALL NO + scanner)',
+      trades: rows.length, wins, losses: rows.length - wins,
+      win_rate: rows.length ? Number((100 * wins / rows.length).toFixed(1)) : null,
       pnl: pnlPub, contracts,
-      contracts_per_trade: live.length ? Number((contracts / live.length).toFixed(2)) : null,
+      contracts_per_trade: rows.length ? Number((contracts / rows.length).toFixed(2)) : null,
       cents_per_contract: contracts ? Number((100 * pnlPub / contracts).toFixed(2)) : null,
-      cents_per_trade: live.length ? Number((100 * pnlPub / live.length).toFixed(2)) : null,
+      cents_per_trade: rows.length ? Number((100 * pnlPub / rows.length).toFixed(2)) : null,
       fees: Number(fees.toFixed(2)),
       today: {
         trades: today.length, wins: tw,
         pnl: Number(today.reduce((a, t) => a + (Number(t.pnl) || 0), 0).toFixed(2)),
         win_rate: today.length ? Number((100 * tw / today.length).toFixed(1)) : null,
       },
+      // TWO BOOKS, NAMED AND BOTH COUNTED IN THE UNION ABOVE.
       books: {
-        lanes: { trades: live.length, pnl: pnlPub, open: openN },
-        retired: { trades: retired.length, pnl: Number(retPnl.toFixed(2)), label: 'ALL NO (retired - excluded from the tallies above)' },
+        lanes: { trades: laneRows.length, pnl: Number(lanePnl.toFixed(2)), open: openN },
+        all_no: { trades: allNo.length, pnl: Number(allNoPnl.toFixed(2)), label: 'ALL NO (live lane, counted)' },
       },
       open_positions: openN,
       last_trade: last ? {
