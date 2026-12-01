@@ -1820,7 +1820,13 @@ function paint(s) {
     var ageEl = $('tBalanceAge');
     if (ageEl) {
       var age = s.kalshi_age_sec;
-      if (age == null || age < 0) { ageEl.textContent = '- syncing...'; ageEl.style.color = ''; }
+      var snapErr = (s.accounts && s.accounts.live && s.accounts.live.snapshot_error) || null;
+      // If balance is null, show Kalshi error first (rate-limited, offline, etc)
+      if (s.balance == null && snapErr) {
+        ageEl.textContent = '- Kalshi: ' + snapErr;
+        ageEl.style.color = '#ff5555';
+      }
+      else if (age == null || age < 0) { ageEl.textContent = '- syncing...'; ageEl.style.color = ''; }
       else if (age > 180) { ageEl.textContent = '- STALE (' + Math.round(age / 60) + 'm old) - sync failing'; ageEl.style.color = '#ff5555'; }
       else { ageEl.textContent = '- updated ' + age + 's ago'; ageEl.style.color = ''; }
     }
