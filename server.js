@@ -4701,6 +4701,9 @@ setInterval(() => { try { shadowFastSettle(); } catch (e) { } }, 30000);
 async function runAllNoLive() {
   const noLsX = laneState('all_no_markets');
   if (!noLsX || !noLsX.running) return;
+  // OPERATOR LAW (2026-12-01): all_no_markets is DRY-only. LIVE mode uses
+  // certainty + ETH lanes only. This function must not post real orders.
+  if (state.mode === 'live') { noLsX.last_skip = 'live mode: all_no_markets disabled (dry-only)'; return; }
   noLsX.heartbeat = new Date().toISOString(); // scanner-alive truth every pass
   const rows = await noBook();
   if (!rows.length) noLsX.last_skip = 'scan pass: no candidates met the NO gates';
