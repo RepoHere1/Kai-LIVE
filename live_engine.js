@@ -20,6 +20,7 @@
 
 const crypto = require('crypto');
 const holdRule = require('./hold_rule');
+const EDGE_LAW = require('./edge_law');   // THE PRICE WALL (2026-12-01, see edge_law.js)
 
 const ENTRY_TTL_MS = 30 * 1000;
 const CANCEL_SETTLE_MS = 15 * 1000;
@@ -616,9 +617,8 @@ function pendingExposure() {
    //   5. Effective clip (dynamic budget)
    // This means if balance drops (from fills/losses), the NEXT entry gets smaller automatically.
    // No entry ever proceeds without real-time awareness of available cash.
+   // ---- entries -------------------------------------------------------------------------------
    async function openEntry(lane, q, side, price, fair, edge, sigma, opts) {
-  // ---- entries -------------------------------------------------------------------------------
-  async function openEntry(lane, q, side, price, fair, edge, sigma, opts) {
     // DOUBLE-FILL GUARD (2026-11-10): KXXRP15M-26OCT310215-15 filled twice 35ms
     // apart on Oct 31 (two all_no entry paths - scanner pass + brain pass - both
     // passed their per-pass busy checks before either position landed in the
@@ -765,12 +765,21 @@ function pendingExposure() {
     if (!(px >= 0.01 && px <= 0.99)) {
       ls.skips++; ls.last_skip = 'price outside 0.01-0.99: ' + px;
       return null;
-     // BALANCE SELF-AWARENESS (2026-12-01, operator order): every entry reads live
-     // balance here and sizes accordingly. When certainty, eth_updown, and all_no_markets
-     // lanes run in parallel, each one calls this gate with real-time cash. If balance
-     // drops (fills or losses), the NEXT entry automatically sizes smaller. The system
-     // is constantly aware of balance, pending exposure, and shard allocation.
-
+    }
+    // EDGE LAW (2026-12-01): THE PRICE WALL, live money path. Kai-Mirror's settled
+    // book (1,435 trades) shows 1,037 trades bought below 0.50 made +$30.84 while
+    // 398 at/above 0.50 lost $100.43; the LIVE ledger's own 0.60-0.70 cells won
+    // 17.8% against a 67% breakeven. No lane buys above 0.49 or below 0.15 any
+    // more, certainty included. Enforced HERE, before sizing, so neither a config
+    // nor a caller can route a rich contract onto the wire.
+    const lawV = EDGE_LAW.check(lane && lane.name, side, px);
+    if (!lawV.ok) {
+      ls.skips++; ls.last_skip = lawV.reason;
+      log('edge_law_refused', {
+        lane: lane && lane.name, ticker: q.ticker, side, price: px, reason: lawV.reason,
+        break_even_wr: lawV.band ? Number((EDGE_LAW.breakeven(px) * 100).toFixed(1)) : null,
+      });
+      return null;
     }
     const uc = usableCash();
     if (!uc || !(uc.cash > 0)) {
@@ -794,23 +803,22 @@ function pendingExposure() {
     // wrong model call wipes the whole clip (evidence: -$16 settled on a 0.05
     // entry). Cap contracts as if the clip were spent at a 25c reference.
     const qtyCap = Math.max(1, Math.ceil(effectiveClip() / 0.25));
-     // BALANCE SELF-AWARENESS (2026-12-01, operator order): every entry is sized based on
-     // current cash, pending exposure, and shard state. This keeps live mode responsive
-     // to real-time balance changes across all lanes trading in parallel.
-     const balanceAware = {
-       balance_total: uc.cash, source: uc.source, stale_ms: uc.anchor_age_ms,
-       shard_index: target, shard_cash: shardBalance(target), movable: movable,
-       pending_exposure: pendingExposure(), usable: usable,
-       pos_cap: posCap, hard_cap: hardCap, budget: budget,
-       effective_clip: effectiveClip(), qty_before_max: qty, final_qty: qty
-     };
-     log('live_entry_balance_self_aware', Object.assign(
-       { lane: (lane ? lane.name : '?'), ticker: q.ticker, side, price_px: px },
-       balanceAware
-     ));
-
     let qty = Math.min(Math.floor(budget / px), qtyCap);
     if (opts && opts.maxQty) qty = Math.min(qty, Math.max(1, Math.floor(opts.maxQty)));
+    // BALANCE SELF-AWARENESS (2026-12-01): every entry is sized from real-time cash,
+    // pending exposure and shard state, and the result is recorded so the sizing is
+    // auditable. NOTE: this block must stay AFTER `qty` exists - referencing `qty`
+    // before its `let` throws a TDZ ReferenceError and would have broken every entry.
+    if (qty >= 1) {
+      log('live_entry_balance_self_aware', {
+        lane: (lane ? lane.name : '?'), ticker: q.ticker, side, price_px: px,
+        balance_total: uc.cash, source: uc.source, stale_ms: uc.anchor_age_ms,
+        shard_index: target, shard_cash: shardBalance(target), movable: movable,
+        pending_exposure: pendingExposure(), usable: usable,
+        pos_cap: posCap, hard_cap: hardCap, budget: budget,
+        effective_clip: effectiveClip(), final_qty: qty,
+      });
+    }
     if (!(qty >= 1)) {
       ls.skips++; ls.last_skip = 'insufficient live cash for shard ' + target + ' ($' + usable.toFixed(2) + ' usable, 1 contract = $' + px.toFixed(2) + ')';
       return null;

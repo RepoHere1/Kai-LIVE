@@ -2,20 +2,20 @@
   "_comment": "OPERATOR RISK CONFIG - version controlled on purpose. Loaded OVER state.json at every boot so a torn, deleted or corrupted state file can never loosen these gates. Edit here, commit, restart.",
   "runtime": {
     "clip": 1.5,
-    "min_edge": 0.015,
-    "max_price": 0.72,
-    "min_price": 0.6,
-    "stop_loss": 0.2,
+    "min_edge": 0.08,
+    "max_price": 0.49,
+    "min_price": 0.15,
+    "stop_loss": null,
     "max_exposure_pct": 0.5,
     "max_position_pct": 0.5,
     "max_order_dollars": 0.5,
     "all_no": {
-      "min_entry_price": 0.6,
-      "max_no_price": 0.7,
-      "max_yes_price": 0.7,
+      "min_entry_price": 0.15,
+      "max_no_price": 0.49,
+      "max_yes_price": 0.49,
       "min_fair": 0.62,
       "max_fair": 0.75,
-      "min_edge": 0.015,
+      "min_edge": 0.05,
       "max_edge": 0.3,
       "min_confidence": 0.3,
       "min_spread": 0.005,
@@ -34,7 +34,7 @@
       "_comment": "HIGH WIN RATE LANE. Win rate is bought with PRICE, not with confidence: a contract paying 95c needs a 95% win rate to break even. This lane only trades contracts whose outcome is already decided by the passage of time - near expiry, strike far from spot - and prices the probability PESSIMISTICALLY (widened vol, index basis haircut, empirical tail). It measures its own win rate in the certainty ledger. OFF until an operator turns it on.",
       "enabled": true,
       "min_prob": 0.95,
-      "max_price": 0.97,
+      "max_price": 0.49,
       "min_margin": 0.02,
       "min_tau_sec": 20,
       "max_tau_sec": 300,
@@ -48,7 +48,8 @@
       "fee_floor": 0.005,
       "settle_window_sec": 60,
       "require_empirical": true
-    }
+    },
+    "take_profit": null
   },
   "trading_hours": {
     "_comment": "2026-11-15 ported from Mirror (docs only - the law lives in state.runtime.trading_hours): h8/h9 hole (h9 0 pct wr minus 15.25 n=20, h8 33 pct minus 4.87 n=21), 21/23 toxic. Good: 13,15,16,20.",

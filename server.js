@@ -33,6 +33,7 @@ const WebSocket = require('ws');
 const sqlite3 = require('sqlite3').verbose();
 const kalshi = require('./kalshi');
 const holdRule = require('./hold_rule');
+const EDGE_LAW = require('./edge_law');   // THE PRICE WALL (2026-12-01, see edge_law.js)
 const kilo = require('./kilo');
 const brain = require('./brain_live');
 const perp = require('./perp_feed');
@@ -2923,7 +2924,19 @@ function createAllNoEntry(market_id, entry_price, quantity, fair_at_entry, edge,
   // shared by the scanner and the dashboard POST, so the law lives here too.)
   const holdOk = holdRule.entryAllowed(expiration, Date.now());
   if (!holdOk.ok) return { error: 'hold rule: ' + holdOk.reason };
-
+  // EDGE LAW (2026-12-01): the price wall at the dry-book booking site. The dry
+  // book carries all_no_markets (full blast, operator order) and it is the book
+  // whose 133 settled trades lost -$9.41 at a 40.6% win rate against a 48.9%
+  // breakeven. The wall plus the measured edge floor is what turns that around;
+  // it is applied HERE so the scanner, the brain pass and the dashboard POST all
+  // obey it without each one re-implementing the rule.
+  const lawExtra = extra || {};
+  const lawStrat = lawExtra.strategy || lawExtra.lane || 'all_no_markets';
+  const lawV = EDGE_LAW.check(lawStrat, lawExtra.side || 'NO', entry_price);
+  if (!lawV.ok) {
+    log('edge_law_refused', { strategy: lawStrat, market_id, side: lawExtra.side || 'NO', price: entry_price, reason: lawV.reason, book: 'dry' });
+    return { error: lawV.reason };
+  }
   // LIFETIME CAP (CODE LAW 2026-11-04): the 1,136-entry strike massacre was
   // one market re-entered endlessly. Three entries per market, lifetime.
   if (marketEntries(market_id) >= MAX_MARKET_ENTRIES) {
@@ -4582,7 +4595,7 @@ async function runAllNoEngine() {
   if (book.positions.length >= state.runtime.all_no.max_concurrent) return;
   
   for (const r of rows) {
-    if (r.edge < state.runtime.all_no.min_edge) continue;
+    if (r.edge < Math.max(state.runtime.all_no.min_edge, EDGE_LAW.minEdgeFor('all_no_markets'))) continue;
     if (r.kelly <= 0) continue;
     if (r.confidence < state.runtime.all_no.min_confidence) continue;
     if (r.spread < state.runtime.all_no.min_spread || r.spread > state.runtime.all_no.max_spread) continue;
