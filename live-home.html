@@ -2364,13 +2364,19 @@ async function loadLogs() {
   const formatted = (r.lines || []).map(line => {
     try {
       const obj = JSON.parse(line);
-      // RED/GREEN coloring for shadow_settled trades (2026-12-01)
-      if (obj.kind === 'shadow_settled') {
-        const isWin = obj.outcome === 'WIN';
-        const color = isWin ? '#2ee6a8' : '#ff2b2b';
-        const symbol = isWin ? '✓' : '✗';
-        const pnlColor = obj.pnl >= 0 ? '#2ee6a8' : '#ff2b2b';
-        return `<span style="color:${color};font-weight:bold">${symbol} ${obj.outcome}</span> ${obj.market_id} ${obj.side} @${obj.price} <span style="color:${pnlColor};font-weight:bold">pnl=${obj.pnl}</span> [${obj.strategy}]`;
+      // RED/GREEN coloring for ALL trades (2026-12-01, operator order)
+      // GREEN = win/profit, RED = loss
+      const pnl = obj.pnl != null ? obj.pnl : (obj.realized_pnl || 0);
+      const outcome = obj.outcome || (pnl >= 0 ? 'WIN' : 'LOSS');
+      const isWin = outcome === 'WIN' || pnl >= 0;
+      const color = isWin ? '#2ee6a8' : '#ff2b2b';
+      const symbol = isWin ? '✓' : '✗';
+      
+      if (obj.kind === 'shadow_settled' || obj.kind === 'position_close' || obj.kind === 'trade_closed' || obj.kind === 'all_no_post' || obj.kind === 'certainty_order') {
+        const pnlStr = pnl != null ? `pnl=${pnl}` : '';
+        const details = obj.market_id ? `${obj.market_id} ${obj.side} @${obj.price || obj.px}` : '';
+        const strategyTag = obj.strategy ? `[${obj.strategy}]` : '';
+        return `<span style="color:${color};font-weight:bold">${symbol} ${outcome}</span> ${details} <span style="color:${color};font-weight:bold">${pnlStr}</span> ${strategyTag}`;
       }
       return line;
     } catch (e) { return line; }

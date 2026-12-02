@@ -3117,16 +3117,33 @@ async function postAllNoOrder(position, action, exit_price) {
 // ---------------------------------------------------------------------------
 // Logs + SSE
 // ---------------------------------------------------------------------------
-// TAPE FORMATTER (2026-12-01): console output with red/green coloring for trades
+// TAPE FORMATTER (2026-12-01): console output with red/green coloring for ALL trades
+// RULE: GREEN = win/profit, RED = loss
 function formatTapeLine(kind, obj) {
   const h = new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
   const mode = state.mode === 'live' ? 'LIVE' : 'DRY';
+  
+  // Determine if this is a win or loss based on pnl or outcome field
+  const pnl = obj.pnl != null ? obj.pnl : (obj.realized_pnl || 0);
+  const outcome = obj.outcome || (pnl >= 0 ? 'WIN' : 'LOSS');
+  const isWin = outcome === 'WIN' || pnl >= 0;
+  const color = isWin ? '\x1b[32m' : '\x1b[31m';  // green : red
+  const symbol = isWin ? '✓' : '✗';
+  
   if (kind === 'shadow_settled') {
-    const outcome = obj.outcome === 'WIN' ? '\x1b[32m✓ WIN\x1b[0m' : '\x1b[31m✗ LOSS\x1b[0m';
-    const pnl = obj.pnl || 0;
-    const color = pnl >= 0 ? '\x1b[32m' : '\x1b[31m';
-    return `[${h}][${mode}] ${outcome} ${obj.market_id} ${obj.side} @${obj.price} ${color}pnl=${pnl}\x1b[0m [${obj.strategy}]`;
+    return `[${h}][${mode}] ${color}${symbol} ${outcome}\x1b[0m ${obj.market_id} ${obj.side} @${obj.price} ${color}pnl=${pnl}\x1b[0m [${obj.strategy}]`;
   }
+  
+  // All trade entry types: shadow_settled, all_no_post, certainty_order, etc.
+  if (kind === 'all_no_post' || kind === 'certainty_order' || kind === 'entry_placed') {
+    return `[${h}][${mode}] ENTRY ${obj.market_id} ${obj.side} @${obj.px || obj.price} [${obj.strategy}]`;
+  }
+  
+  // Position exit/close events
+  if (kind === 'position_close' || kind === 'trade_closed') {
+    return `[${h}][${mode}] ${color}${symbol} CLOSED\x1b[0m ${obj.market_id} ${color}pnl=${pnl}\x1b[0m [${obj.strategy}]`;
+  }
+  
   return null;  // other kinds don't get tape formatting
 }
 function log(kind, obj) {
