@@ -870,6 +870,141 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
     <p style="color:var(--faint);font-size:11.5px;margin-top:10px">
       Curves are rebuilt from <code>trade_logs</code>, so a strategy keeps its history across restarts and deploys.
       Cards show the <b>LIVE</b> book only.
+
+<!-- ============ SUBSYSTEM LANE (ported from the DRY book, 2026-12-01) ============ -->
+<!-- READ-ONLY BY CONSTRUCTION ON THE LIVE BOOK.
+     The DRY version carries a Stop button on every card, each one POSTing a toggle.
+     None of those exist here on purpose: four of the five subsystems have NO backend
+     on this server, and a button wired to a missing endpoint is a control that can
+     only fail - or that starts mattering the day the endpoint appears. Only the
+     certainty scan exists here and it is a read-only validator. The rest render as
+     ABSENT rather than being hidden: a missing panel implies nothing is wrong, while
+     a panel saying "not on this book" tells the truth. -->
+<div class="panel" id="subsystemsPanel" style="margin-bottom:12px">
+  <div class="ph">
+    <h2>Subsystem lane &mdash; order #1&ndash;#7</h2>
+    <span class="note">
+      certainty scan &middot; arb logger &middot; lottery &middot; whale flow
+      &middot; synced <span id="subSynced">never</span>
+    </span>
+    <span class="bar">
+      <span class="tag" id="subTakerBar">taker bar: &hellip;</span>
+      <span class="tag" id="subHourBoost">hour boost: &hellip;</span>
+    </span>
+  </div>
+  <div class="pb">
+    <div class="cards">
+
+      <!-- #1 + #5 certainty scan (the only subsystem with a backend here) -->
+      <div class="card" style="cursor:default" id="card-sub-certainty">
+        <div class="ctop">
+          <div>
+            <div class="clabel">Certainty Scan (#1) + Sniper tier (#5)</div>
+            <div class="mono cname">certainty-scan &middot; read-only</div>
+          </div>
+          <span class="pill ok" id="pill-sub-certainty"><span class="dot pulse"></span>live</span>
+        </div>
+        <div class="cproof mono" id="sub-cert-proof">proof: &hellip;</div>
+        <div class="cstats">
+          <div><b id="sub-cert-scanned">-</b><span>scanned</span></div>
+          <div><b id="sub-cert-survivors">-</b><span>z-survivors</span></div>
+          <div><b id="sub-cert-cands">-</b><span>candidates</span></div>
+          <div><b id="sub-cert-entries">-</b><span>lane entries</span></div>
+        </div>
+        <div class="scroll" style="max-height:150px">
+          <table><thead><tr><th>Candidate</th><th class="num">&tau;</th><th class="num">z</th><th class="num">pNO</th><th class="num">ask</th><th class="num">marg</th></tr></thead>
+          <tbody id="sub-cert-body"><tr><td colspan="6" class="empty">Loading&hellip;</td></tr></tbody></table>
+        </div>
+        <div class="cfoot">
+          <span class="mono" style="color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60%" id="sub-cert-skip"></span>
+          <span class="bar" onclick="event.stopPropagation()">
+            <button onclick="refreshSubsystems(true)">RESCAN</button>
+          </span>
+        </div>
+      </div>
+
+      <!-- #3 lottery lane -->
+      <div class="card" style="cursor:default" id="card-sub-lottery">
+        <div class="ctop">
+          <div>
+            <div class="clabel">Lottery Lane (#3)</div>
+            <div class="mono cname">NO upper rungs &middot; vaccine-gated</div>
+          </div>
+          <span class="pill" id="pill-sub-lottery"><span class="dot"></span>absent</span>
+        </div>
+        <div class="cproof mono" id="sub-lot-proof">not on the LIVE book</div>
+        <div class="cstats">
+          <div><b id="sub-lot-entries">-</b><span>entries</span></div>
+          <div><b id="sub-lot-open">-</b><span>open now</span></div>
+          <div><b id="sub-lot-cap">-</b><span>cap</span></div>
+          <div><b id="sub-lot-cands">-</b><span>cands/pass</span></div>
+        </div>
+      </div>
+
+      <!-- #2 arb logger -->
+      <div class="card" style="cursor:default" id="card-sub-arb">
+        <div class="ctop">
+          <div>
+            <div class="clabel">Cross-book Arb Logger (#2)</div>
+            <div class="mono cname">Kalshi vs Polymarket &middot; never orders</div>
+          </div>
+          <span class="pill" id="pill-sub-arb"><span class="dot"></span>absent</span>
+        </div>
+        <div class="cproof mono" id="sub-arb-proof">not on the LIVE book</div>
+        <div class="cstats">
+          <div><b id="sub-arb-matched">-</b><span>matched</span></div>
+          <div><b id="sub-arb-gaps">-</b><span>gaps</span></div>
+          <div><b id="sub-arb-krungs">-</b><span>K rungs</span></div>
+          <div><b id="sub-arb-pmrows">-</b><span>PM rows</span></div>
+        </div>
+      </div>
+
+      <!-- #4 whale flow -->
+      <div class="card" style="cursor:default" id="card-sub-whales">
+        <div class="ctop">
+          <div>
+            <div class="clabel">Whale Flow Logger (#4)</div>
+            <div class="mono cname">volume deltas &middot; logger only</div>
+          </div>
+          <span class="pill" id="pill-sub-whales"><span class="dot"></span>absent</span>
+        </div>
+        <div class="cproof mono" id="sub-wh-proof">not on the LIVE book</div>
+        <div class="cstats">
+          <div><b id="sub-wh-prints">-</b><span>prints total</span></div>
+          <div><b id="sub-wh-tracked">-</b><span>tracked</span></div>
+          <div><b id="sub-wh-series">-</b><span>series</span></div>
+          <div><b id="sub-wh-min">-</b><span>min $</span></div>
+        </div>
+      </div>
+
+      <!-- crowd brain -->
+      <div class="card" style="cursor:default" id="card-sub-brain">
+        <div class="ctop">
+          <div>
+            <div class="clabel">Crowd Brain (C1&ndash;C6)</div>
+            <div class="mono cname">learn-only &middot; never orders</div>
+          </div>
+          <span class="pill" id="pill-sub-brain"><span class="dot"></span>absent</span>
+        </div>
+        <div class="cproof mono" id="sub-brain-proof">not on the LIVE book</div>
+        <div class="cstats">
+          <div><b id="sub-brain-mood">-</b><span>mood cells</span></div>
+          <div><b id="sub-brain-wake">-</b><span>wake cells</span></div>
+          <div><b id="sub-brain-conv">-</b><span>conventions</span></div>
+          <div><b id="sub-brain-abst">-</b><span>abstains</span></div>
+        </div>
+      </div>
+
+    </div>
+    <p style="color:var(--faint);font-size:11.5px;margin-top:10px">
+      Ported from the DRY dashboard. On this book only the <b>certainty scan</b> has a
+      backend; the other four subsystems live in the Kai-Mirror repo. Nothing on this
+      panel posts, toggles or orders &mdash; it is numbers and one GET.
+    </p>
+  </div>
+</div>
+
+
     </p>
   </div>
 </div>
@@ -2935,6 +3070,104 @@ function safeDraw(fn, label) {
 function safeRun(fn, label) {
   try { fn(); } catch (e) { console.warn(label + ' failed', e); }
 }
+
+
+// ===== SUBSYSTEM LANE (ported from the DRY book, 2026-12-01) ==================
+// READ-ONLY. This is the one place in the page where the DRY original had controls
+// that could change state, so the rule here is stricter than anywhere else:
+//   * no POST, no toggle, no Stop button - nothing on this panel can affect the book;
+//   * the only request is a GET to /api/certainty-scan, which the server documents
+//     as a read-only validator that never places an order;
+//   * every card whose endpoint does not exist says so, instead of showing zeros that
+//     look like a healthy subsystem with no activity.
+function subEl(id) { return document.getElementById(id); }
+function subSet(id, v) { const e = subEl(id); if (e) e.textContent = (v === null || v === undefined) ? '-' : String(v); }
+function subEsc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+function subAgo(iso) {
+  if (!iso) return 'never';
+  const ms = Date.now() - new Date(iso).getTime();
+  if (!isFinite(ms)) return 'never';
+  if (ms < 1500) return 'just now';
+  if (ms < 60000) return Math.round(ms / 1000) + 's ago';
+  return Math.round(ms / 60000) + 'm ago';
+}
+const SUBSYS_STATE = { certAt: null, busy: false };
+
+async function refreshSubsystems(force) {
+  // --- runtime laws (#6 taker bar, #7 hour boost): these DO exist on this book ---
+  try {
+    const cfg = await fetch('/api/config').then(r => r.json());
+    const rt = (cfg && cfg.runtime) || {};
+    subSet('subTakerBar', 'taker bar: ' + (rt.taker_min_edge != null ? rt.taker_min_edge : '\u2026'));
+    const th = rt.trading_hours || {};
+    const good = Array.isArray(th.good_utc) ? th.good_utc : [];
+    const h = new Date().getUTCHours();
+    subSet('subHourBoost', 'hour boost: ' + (good.indexOf(h) >= 0 ? 'ON (' + h + 'Z)' : 'off (' + h + 'Z)'));
+  } catch (e) { /* config is optional for the panel */ }
+
+  // --- #1/#5 certainty scan: the one subsystem with a backend here ---------------
+  if (SUBSYS_STATE.busy) return;
+  SUBSYS_STATE.busy = true;
+  try {
+    const scan = await fetch('/api/certainty-scan').then(r => {
+      if (!r.ok) throw new Error('http ' + r.status);
+      return r.json();
+    });
+    SUBSYS_STATE.certAt = scan.at || new Date().toISOString();
+    const cands = Array.isArray(scan.candidates) ? scan.candidates : [];
+    const surv = Array.isArray(scan.z_survivors) ? scan.z_survivors : null;
+    subSet('sub-cert-scanned', scan.scanned != null ? scan.scanned : 0);
+    // the LIVE scan does not report z_survivors; showing 0 would claim "no survivors"
+    // when the server simply does not say. '-' is the honest answer.
+    subSet('sub-cert-survivors', surv ? surv.length : '-');
+    subSet('sub-cert-cands', cands.length);
+    subSet('sub-cert-entries', (scan.lane && scan.lane.entries != null) ? scan.lane.entries : 0);
+    const why = (Array.isArray(scan.seen) ? scan.seen : []).filter(s => s && s.why).slice(0, 1).map(s => s.why)[0];
+    subSet('sub-cert-proof', 'proof: beat ' + subAgo(SUBSYS_STATE.certAt) + ' \u00b7 ' + (scan.scanned || 0) + ' scanned' + (why ? ' \u00b7 why none: ' + why : ''));
+    subSet('sub-cert-skip', (scan.lane && scan.lane.last_skip) ? scan.lane.last_skip : '');
+    const body = subEl('sub-cert-body');
+    if (body) {
+      if (!cands.length) {
+        body.innerHTML = '<tr><td colspan="6" class="empty">No candidate right now'
+          + (scan.lane && scan.lane.last_skip ? ' - ' + subEsc(scan.lane.last_skip) : '') + '</td></tr>';
+      } else {
+        body.innerHTML = cands.slice(0, 6).map(c => '<tr>'
+          + '<td class="mono">' + subEsc(c.ticker || '') + '</td>'
+          + '<td class="num">' + Math.round(Number(c.tau) || 0) + 's</td>'
+          + '<td class="num">' + (c.z != null ? Number(c.z).toFixed(2) : '-') + '</td>'
+          + '<td class="num">' + (c.prob != null ? Number(c.prob).toFixed(2) : '-') + '</td>'
+          + '<td class="num">' + (c.price != null ? Number(c.price).toFixed(2) : '-') + '</td>'
+          + '<td class="num">' + (c.margin != null ? Number(c.margin).toFixed(3) : '-') + '</td>'
+          + '</tr>').join('');
+      }
+    }
+  } catch (e) {
+    subSet('sub-cert-proof', 'request failed: ' + String(e.message || e).slice(0, 80));
+    const pill = subEl('pill-sub-certainty');
+    if (pill) { pill.className = 'pill warn'; pill.innerHTML = '<span class="dot"></span>no answer'; }
+  } finally {
+    SUBSYS_STATE.busy = false;
+  }
+
+  // --- the four subsystems with no backend here: say so, do not fake numbers -----
+  const absent = [
+    ['sub-lot', '/api/lottery'], ['sub-arb', '/api/arb'],
+    ['sub-wh', '/api/whales'], ['sub-brain', '/api/mood']
+  ];
+  for (const pair of absent) {
+    const el = subEl(pair[0] + '-proof');
+    if (!el) continue;
+    let ok = false;
+    try { const r = await fetch(pair[1], { method: 'GET' }); ok = r.ok; } catch (e) { ok = false; }
+    el.textContent = ok ? 'endpoint present - not wired on this page' : 'not on the LIVE book';
+  }
+  subSet('subSynced', subAgo(SUBSYS_STATE.certAt));
+}
+
+setInterval(() => { refreshSubsystems(false); }, 60000);
+setTimeout(() => { refreshSubsystems(false); }, 2500);
 
 // Pollers are registered before anything can throw.
 setInterval(refresh, 30000);
