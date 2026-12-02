@@ -5201,6 +5201,20 @@ async function boot() {
   }
   setInterval(runTick, 2000);
 
+  // KEEP-ALIVE MUST OUTLIVE THE CLIENT'S IDLE WINDOW (2026-12-01). Node closes
+  // idle keep-alive sockets after 5s by default. Windows PowerShell 5.1 (the
+  // operator's tape) caches those sockets for the life of the process - hours -
+  // and once it reuses a socket Node has already closed it does not recover: every
+  // later poll fails instantly and the tape prints "SERVER SLOW (no health answer,
+  // port still listening)" forever while the server answers everything in <200ms.
+  // That is exactly the twelve-minute false alarm. Holding the socket for 65s (and
+  // headersTimeout just above it) means a 5s-polling client always finds a live
+  // connection and can never poison its pool. Node's own race is preserved:
+  // headersTimeout > keepAliveTimeout is required, and the 66s value is the
+  // documented safe ratio.
+  server.keepAliveTimeout = 65000;
+  server.headersTimeout = 66000;
+  server.requestTimeout = 300000;
   server.listen(PORT, HOST, () => {
     console.log('Kai-LIVE (LIVE) listening on http://' + HOST + ':' + PORT + '/');
     console.log('  kalshi live  :', kalshi.LIVE_BASE);
