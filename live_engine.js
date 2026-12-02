@@ -781,6 +781,13 @@ function pendingExposure() {
       });
       return null;
     }
+    // LANE-SCOPED HOUR LAW (2026-12-01): one global hour list cannot be right for
+    // every lane (05Z pays for eth_1h_updown and loses for xrp_updown), so each
+    // lane also carries its own measured toxic hours.
+    if (EDGE_LAW.hourBlockedFor(lane && lane.name, new Date().getUTCHours())) {
+      ls.skips++; ls.last_skip = 'lane hour law: ' + new Date().getUTCHours() + 'Z is a measured loss hour for this lane';
+      return null;
+    }
     const uc = usableCash();
     if (!uc || !(uc.cash > 0)) {
       ls.skips++; ls.last_skip = 'live cash unavailable: ' + (bal.error || 'no balance read yet');
@@ -805,6 +812,14 @@ function pendingExposure() {
     const qtyCap = Math.max(1, Math.ceil(effectiveClip() / 0.25));
     let qty = Math.min(Math.floor(budget / px), qtyCap);
     if (opts && opts.maxQty) qty = Math.min(qty, Math.max(1, Math.floor(opts.maxQty)));
+    // LAW QTY CAP (2026-12-01): a lane that loses to SIZE gets a ceiling no caller
+    // can override - certainty is capped at 2 (its 5+ contract tickets cost
+    // -$53.82 while the same lane made +$13.09 at 4 or fewer).
+    const lawQtyCap = EDGE_LAW.qtyCapFor(lane && lane.name);
+    if (lawQtyCap != null && qty > lawQtyCap) {
+      log('edge_law_qty_capped', { lane: lane && lane.name, ticker: q.ticker, wanted: qty, capped: lawQtyCap });
+      qty = lawQtyCap;
+    }
     // BALANCE SELF-AWARENESS (2026-12-01): every entry is sized from real-time cash,
     // pending exposure and shard state, and the result is recorded so the sizing is
     // auditable. NOTE: this block must stay AFTER `qty` exists - referencing `qty`
