@@ -90,6 +90,15 @@ const RATE_LIMIT_MAX_REQUESTS = 120; // 120 req/min per IP
 const rateLimitMap = new Map();
 
 function rateLimit(ip) {
+  // LOOPBACK IS NEVER THROTTLED (2026-12-01). This limiter exists to stop
+  // external abuse; the operator's tape, dashboard and watchdog all live on
+  // 127.0.0.1. At 120 req/min a 1-2s tape poll plus a dashboard poll exceeds the
+  // budget, so the tape started receiving HTTP 429, got no snapshot, and printed
+  // "SERVER SLOW (no health answer, port still listening - NOT down)" for twelve
+  // straight minutes while /api/health answered in 8ms. The monitor was being
+  // rate-limited by the thing it was monitoring and reported it as a hang.
+  const a = String(ip || '');
+  if (a === '::1' || a === '127.0.0.1' || a.startsWith('127.') || a === '::ffff:127.0.0.1') return true;
   const now = Date.now();
   const windowStart = now - RATE_LIMIT_WINDOW_MS;
   const record = rateLimitMap.get(ip) || { count: 0, windowStart: now };
@@ -3270,15 +3279,38 @@ async function serveAllNoMarkets(res) {
 
 async function handle(req, res) {
   const startTime = Date.now();
+  // SLOW-REQUEST INSTRUMENTATION (2026-12-01). The tape printed "SERVER SLOW (no
+  // health answer)" for twelve straight minutes while /api/health, /api/config,
+  // /api/strategies and /api/tape-snapshot all answered in 8-193ms on fresh
+  // connections and loop lag peaked at 1ms. In other words the tape said the
+  // server was wedged and the server disagreed. Rather than argue with it, every
+  // response is now timed and anything over 3s is logged with its PATH, so the
+  // next occurrence names the endpoint instead of leaving a mystery.
+  try {
+    const _end = res.end.bind(res);
+    let _timed = false;
+    res.end = function (...args) {
+      if (!_timed) {
+        _timed = true;
+        const dt = Date.now() - startTime;
+        if (dt > 3000) { try { log('slow_request', { path: req.url, ms: dt, method: req.method }); } catch (e) { } }
+      }
+      return _end(...args);
+    };
+  } catch (e) { }
   const u = new URL(req.url, 'http://' + HOST + ':' + PORT);
   const p = u.pathname;
   const method = req.method.toUpperCase();
 
   if (method === 'OPTIONS') return json(res, { ok: true });
 
-  // Rate limiting (skip for health checks and static assets)
+  // Rate limiting (skip for health checks, the tape/monitoring reads, and static assets)
+  // TAPE/MONITOR EXEMPTION (2026-12-01): the operator's tape polls /api/tape-snapshot
+  // every 1-2s; throttling it produced a false "SERVER SLOW" that hid the truth for
+  // twelve minutes. Read-only monitoring endpoints are exempt by name.
   const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown';
-  if (!p.startsWith('/api/health') && !p.match(/\.(js|css|png|svg|json)$/)) {
+  const MONITOR_PATHS = ['/api/health', '/api/tape-snapshot', '/api/strategies', '/api/config', '/api/mode', '/api/series'];
+  if (!MONITOR_PATHS.some(x => p === x) && !p.match(/\.(js|css|png|svg|json)$/)) {
     if (!rateLimit(ip)) {
       return json(res, { error: 'Rate limit exceeded', retry_after: 60 }, 429);
     }

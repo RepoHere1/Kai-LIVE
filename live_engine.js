@@ -31,6 +31,10 @@ const BALANCE_RECONCILE_MS = 5 * 60 * 1000;
 // DOUBLE-FILL GUARD state (2026-11-10): markets with an entry currently in
 // flight - see the guard at the top of openEntry.
 const LIVE_ENTRY_INFLIGHT = new Set();
+// Log throttle for the in-flight guard (2026-12-01): the guard is supposed to be
+// silent - it refused 1,252 times and filled 63% of the log buffer with proof it
+// was working. One line per ticker per minute is enough to see it.
+const LIVE_DUP_LOG_AT = new Map();
 
 const f2 = (x) => (Math.round(x * 100) / 100).toFixed(2);
 const num = (x) => { const n = Number(x); return Number.isFinite(n) ? n : null; };
@@ -628,9 +632,30 @@ function pendingExposure() {
     // before any await can open the race window again. The 30s self-clear keeps
     // a wedged marker from blocking a market forever.
     const _dupTicker = q && q.ticker;
+    // A LAWFUL REFUSAL MUST RELEASE THE MARKER (2026-12-01). The marker's job is
+    // to stop two openEntry calls racing onto the same market; it is NOT a 30s
+    // penalty box. It used to stay set after every refusal, so a lane whose entry
+    // was refused by the price wall / hour law / cash gate could not even look at
+    // another market for 30 seconds - eth_1h_updown burned 1,067 "in-flight"
+    // refusals and btc_1h_updown 185, which was 63% of the whole log buffer and
+    // blinded the tape. releaseDup() runs on every refusal that happens before an
+    // order can possibly post; once we reach the async posting section the 30s
+    // timer stays in charge.
+    let dupReleased = false;
+    const releaseDup = () => {
+      if (!_dupTicker || dupReleased) return;
+      dupReleased = true;
+      try { LIVE_ENTRY_INFLIGHT.delete(_dupTicker); } catch (e) { }
+    };
+    // In-flight refusals are the guard WORKING, not an anomaly: log the first one
+    // per ticker per minute instead of one every tick.
     if (_dupTicker) {
       if (LIVE_ENTRY_INFLIGHT.has(_dupTicker)) {
-        log('double_entry_refused', { ticker: _dupTicker, lane: lane && lane.name, phase: 'in-flight' });
+        const now = Date.now();
+        if (!LIVE_DUP_LOG_AT.has(_dupTicker) || now - LIVE_DUP_LOG_AT.get(_dupTicker) > 60000) {
+          LIVE_DUP_LOG_AT.set(_dupTicker, now);
+          log('double_entry_refused', { ticker: _dupTicker, lane: lane && lane.name, phase: 'in-flight' });
+        }
         return null;
       }
       const _held = ((st().live && st().live.positions) || []).some(p => p.market_id === _dupTicker && p.qty > 0);
@@ -641,6 +666,13 @@ function pendingExposure() {
       LIVE_ENTRY_INFLIGHT.add(_dupTicker);
       setTimeout(() => { try { LIVE_ENTRY_INFLIGHT.delete(_dupTicker); } catch (e) { } }, 30000);
     }
+    // THE MARKER IS RELEASED ON ANY PRE-POST EXIT (2026-12-01). `posted` flips
+    // true the moment Kalshi returns an order_id; every path that returns before
+    // that (hold rule, price range, edge law, hour law, cash, sizing, funding,
+    // a rejected order) frees the market immediately so the lane can look at the
+    // NEXT candidate on the same tick instead of serving a 30s penalty.
+    let posted = false;
+    try {
     // OPERATOR RULE (2026-11-06): markets are unrestricted; a TRADE must close
     // within 30 days of opening. Entries whose market closes further out are refused.
     const hold = holdRule.entryAllowed(q && q.close_time, Date.now());
@@ -880,6 +912,7 @@ function pendingExposure() {
       log('live_order_rejected', { lane: lane.name, ticker: q.ticker, side, price: px, qty, error: 'no order_id in response' });
       return null;
     }
+    posted = true;   // an order now exists at Kalshi; the 30s timer owns the marker
     const rec = {
       kind: 'entry', status: 'resting', lane: lane.name, ticker: q.ticker, side, exchange_index: target,
       order_id: resp.order_id, client_order_id: body.client_order_id,
@@ -903,6 +936,10 @@ function pendingExposure() {
     const immediate = num(resp.fill_count) || 0;
     if (immediate > 0) await syncEntry(rec, immediate, null, null);
     return rec;
+    } finally {
+      // Any exit before `posted` is a lawful refusal: hand the market back.
+      if (!posted) releaseDup();
+    }
   }
 
   // Resting entries: follow the stream, cancel after the TTL, and keep watching a cancel until
