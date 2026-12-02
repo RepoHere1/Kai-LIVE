@@ -2059,6 +2059,22 @@ async function engineTick() {
     const minConf = lc.min_confidence ?? 0.3;
     if (result.confidence < minConf) { ls.skips++; ls.last_skip = 'low confidence (' + result.confidence.toFixed(2) + ' < ' + minConf + ')'; continue; }
 
+    // OPTIONAL FAIR FLOOR (2026-12-02) - INERT UNLESS SET.
+    // This is the ONLY rule that has earned a licence to cross from the paper book into
+    // real money: GATEADJ claim `fair70-cheap` came back CONFIRM - among cheap entries the
+    // ones whose model fair was >= 0.70 paid 11.92 c/ct (n=211, t=3.52, both halves
+    // agreeing) against 7.93 c/ct for every cheap entry, while paying above 49c per
+    // contract LOST money even at a 71% win rate (`expensive-loses`, -2.19 c/ct).
+    // It ships switched OFF: state.runtime.min_fair_entry is absent, so Number(undefined)
+    // is NaN and no candidate is ever refused. Setting it (e.g. 0.70) turns it on, and
+    // setting it back to 0 turns it off again - no restart, no code change, operator's
+    // button push decides.
+    const minFairEntry = Number(state.runtime.min_fair_entry);
+    if (Number.isFinite(minFairEntry) && minFairEntry > 0 && result.fair != null
+        && Number(result.fair) < minFairEntry) {
+      ls.skips++; ls.last_skip = 'fair below floor (' + Number(result.fair).toFixed(2) + ' < ' + minFairEntry + ')'; continue;
+    }
+
     // Portfolio heat check (lane-specific exposure)
     const totalExposure = state.live.positions.reduce((a, p) => a + (p.cost || 0), 0);
     const maxExposurePct = lc.max_exposure_pct ?? state.runtime.max_exposure_pct ?? 0.3;
