@@ -2170,15 +2170,21 @@ function cards() {
   });
 }
 function curveFor(closed) {
-  const byDay = new Map();
-  for (const t of closed) {
-    const d = String(t.exit_timestamp || '').slice(0, 10);
-    if (!d) continue;
-    byDay.set(d, (byDay.get(d) || 0) + (t.pnl || 0));
-  }
-  const labels = Array.from(byDay.keys()).sort();
+  // CARD SPARKLINE (fixed 2026-12-01, ported from the DRY book). This grouped by DAY,
+  // so a lane whose trades all settled on one day produced a ONE-POINT series - and
+  // Chart.js draws no line for a single point, so cards rendered a bare dot. A lane's
+  // equity curve is cumulative PER SETTLED TRADE.
+  const rows = (closed || []).slice().sort((a, b) =>
+    String(a.exit_timestamp || '').localeCompare(String(b.exit_timestamp || '')));
+  const tail = rows.slice(-60);
   let run = 0;
-  return { labels, pnl: labels.map(d => { run += byDay.get(d); return Number(run.toFixed(2)); }) };
+  const labels = [], pnl = [];
+  for (const t of tail) {
+    run += Number(t.pnl) || 0;
+    labels.push(String(t.exit_timestamp || '').slice(5, 16));
+    pnl.push(Number(run.toFixed(2)));
+  }
+  return { labels, pnl, n: rows.length };
 }
 function tradesStats() {
   const closed = state.live.closed;
@@ -3591,6 +3597,12 @@ if (p === '/api/calibration') {
   // balance that had already moved on. One snapshot = one consistent truth.
   if (p === '/api/tape-snapshot') {
     const bookData = getAllNoBook(u.searchParams.get('side'));
+    // UNION LEDGER IN THE SNAPSHOT (2026-12-01, ported from the DRY book). The page
+    // headlines the server-authoritative union; the tape printed the ALL NO paper block
+    // and a hand-summed TOTAL beside it, which is how a tape and a dashboard end up
+    // describing different worlds. One ledger, published once, read by both.
+    let union = null;
+    try { union = ledgerStats(); } catch (e) { union = null; }
     const per = Math.max(1, Math.min(200, Number(u.searchParams.get('per_page') || 200)));
     const all = state.live.closed.slice().reverse();
     const cash = LO.cash();
@@ -3619,6 +3631,8 @@ if (p === '/api/calibration') {
         mode: state.mode,
         uptime_sec: Math.round((Date.now() - new Date(state.booted_at).getTime()) / 1000),
       },
+      // THE UNION - the ledger the LIVE dashboard headlines and the tape must print.
+      union,
     });
   }
   

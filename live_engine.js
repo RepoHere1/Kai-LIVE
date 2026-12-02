@@ -820,6 +820,35 @@ function pendingExposure() {
       ls.skips++; ls.last_skip = 'lane hour law: ' + new Date().getUTCHours() + 'Z is a measured loss hour for this lane';
       return null;
     }
+    // ---- INTELLIGENT STAKING (2026-12-01, ported from the DRY book) ------------
+    // Price-driven sizing (qty = budget / price) hands the MOST contracts to the
+    // CHEAPEST ticket - which is also the largest possible loss. The DRY tape showed
+    // exactly that: NO at 0.44 got 56 contracts and lost -$24.64 while a 0.66 winner
+    // made $8. Size now comes from a RISK budget scaled by EDGE, and no more than
+    // round_risk_pct of the account may settle in one round. This is a CLAMP ONLY:
+    // it can shrink an order, never add one, so the $0.50 hard cap, the position cap
+    // and shard funding all still govern exactly as before.
+    function riskStakeQty(price, edge, close_time, equityCash) {
+      const rt = st().runtime || {};
+      const rpx = Number(price);
+      if (!(rpx > 0)) return 0;
+      const equity = Math.max(1, Number(equityCash) || 1);
+      const perTradePct = Number(rt.risk_pct_per_trade) > 0 ? Number(rt.risk_pct_per_trade) : 0.02;
+      const roundPct = Number(rt.round_risk_pct) > 0 ? Number(rt.round_risk_pct) : 0.10;
+      const refEdge = Number(rt.conviction_ref_edge) > 0 ? Number(rt.conviction_ref_edge) : 0.06;
+      const convMax = Number(rt.conviction_max) > 0 ? Number(rt.conviction_max) : 3;
+      const maxContracts = Math.max(1, Number(rt.max_contracts) || 50);
+      const e = Number.isFinite(Number(edge)) ? Math.max(0, Number(edge)) : 0;
+      const conv = Math.min(convMax, Math.max(0.25, e / refEdge));
+      const perTradeDollars = equity * perTradePct * conv;
+      const openPos = (st().live && st().live.positions) || [];
+      const roundRisk = openPos
+        .filter(p => close_time && p.close_time === close_time)
+        .reduce((a, p) => a + (Number(p.cost) || 0), 0);
+      const roundRoom = Math.max(0, equity * roundPct - roundRisk);
+      const budget = Math.min(perTradeDollars, roundRoom);
+      return Math.min(Math.floor(budget / rpx), maxContracts);
+    }
     const uc = usableCash();
     if (!uc || !(uc.cash > 0)) {
       ls.skips++; ls.last_skip = 'live cash unavailable: ' + (bal.error || 'no balance read yet');
@@ -869,6 +898,12 @@ function pendingExposure() {
     if (!(qty >= 1)) {
       ls.skips++; ls.last_skip = 'insufficient live cash for shard ' + target + ' ($' + usable.toFixed(2) + ' usable, 1 contract = $' + px.toFixed(2) + ')';
       return null;
+    }
+    // RISK CLAMP (2026-12-01): shrink to the risk budget, never grow, never block.
+    const riskQty = riskStakeQty(px, edge, q.close_time, uc.cash);
+    if (riskQty >= 1 && qty > riskQty) {
+      log('staking_capped', { lane: lane.name, ticker: q.ticker, asked: qty, allowed: riskQty, edge, price: px });
+      qty = riskQty;
     }
     const cost = Number((qty * px).toFixed(2));
     const funded = await fundShard(target, cost);

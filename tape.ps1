@@ -20,6 +20,10 @@ $knownOpen = @{}     # position id -> $true
 $knownRT = @{}       # lane trade composite key -> $true (recent-trades feed)
 $lastAcct = $null    # real Kalshi account cash (catches DIRECT trades/deposits)
 $lastLanePnl = $null # lane book aggregate pnl (from /api/recent-trades total_pnl)
+# THE UNION (2026-12-01, ported from the DRY book): the ledger the LIVE dashboard
+# headlines. The tape used to hand-sum the ALL NO paper block and the lane block into
+# a "TOTAL" the page never printed.
+$lastUnion = $null
 $lastLaneCount = 0   # lane book total closed trades
 $lastBal = $null; $lastPnl = $null; $lastUptime = $null
 $balKnown = $false   # true only when the server reported a REAL balance
@@ -192,6 +196,9 @@ while ($true) {
   $nb = $null
   if ($snap) {
     $nb = $snap.book
+    # THE UNION, EVERY PASS (2026-12-01, ported from the DRY book): one ledger,
+    # published by the server, read by the tape and the page alike.
+    if ($snap.union) { $lastUnion = $snap.union }
     foreach ($p in @($nb.open_rows)) {
       if (-not $knownOpen[$p.id]) {
         $knownOpen[$p.id] = $true
@@ -327,7 +334,9 @@ while ($true) {
     $st = J "http://127.0.0.1:$($Cfg.Port)/api/strategies"
     $lanesOn = 0
     if ($st) { foreach ($p in $st.PSObject.Properties) { if ($p.Value.running) { $lanesOn++ } } }
-    $totPnl = if ($null -ne $lastPnl -and $null -ne $lastLanePnl) { [Math]::Round($lastPnl + $lastLanePnl, 2) } else { '?' }
+    $totPnl = if ($lastUnion -and $null -ne $lastUnion.pnl) { [double]$lastUnion.pnl }
+              elseif ($null -ne $lastPnl -and $null -ne $lastLanePnl) { [Math]::Round($lastPnl + $lastLanePnl, 2) }
+              else { '?' }
     # THE VACCINE, on the tape: empirical calibration verdict. Green = the model
     # is calibrated or understates; Red = the death zone (it overstates favorites);
     # DarkYellow = not enough settled evidence yet (n < 20 per bucket).
@@ -393,8 +402,10 @@ while ($true) {
         HourLine $dcol ("BALANCE `${0} -> `${1}  ({2}{3})" -f (BalTxt $lastHourBal), (BalTxt $balNow), $(if ($balDelta -ge 0) { '+' } else { '' }), $balDelta)
       }
       $lastHourBal = $balNow
+    $uTxt = if ($lastUnion) { " | UNION $($lastUnion.trades) settled $($lastUnion.win_rate)% WR" } else { '' }
+
     }
-    HourLine 'DarkCyan' ("PULSE alive | bal `${0} | all_no `${1} (n={2}) | lanes `${3} (n={4}) | TOTAL `${5} | acct `${6} | lanes {7} on | uptime {8}m | boots {9}" -f (BalTxt $lastBal), (BalTxt $lastPnl), ($(if ($nb) { $nb.book.entries } else { '?' })), (BalTxt $lastLanePnl), $lastLaneCount, $totPnl, ($(if ($lastAcct -ne $null) { [Math]::Round($lastAcct,2) } else { '?' })), $lanesOn, [int]($lastUptime/60), $boots)
+    HourLine 'DarkCyan' ("PULSE alive | bal `${0} | all_no `${1} (n={2}) | lanes `${3} (n={4}) | TOTAL `${5}{10} | acct `${6} | lanes {7} on | uptime {8}m | boots {9}" -f (BalTxt $lastBal), (BalTxt $lastPnl), ($(if ($nb) { $nb.book.entries } else { '?' })), (BalTxt $lastLanePnl), $lastLaneCount, $totPnl, ($(if ($lastAcct -ne $null) { [Math]::Round($lastAcct,2) } else { '?' })), $lanesOn, [int]($lastUptime/60), $boots, $uTxt)
 
     # ---- FLUSH: one status block, once per hour - trades and shadow trades
     # printed above are live, chronological; only these status lines bunch. ----
