@@ -2360,7 +2360,23 @@ async function saveConfig() {
 async function loadLogs() {
   const n = $('logLines').value || 100;
   const r = await fetch('/api/logs?lines=' + encodeURIComponent(n)).then(r => r.json());
-  $('logOutput').textContent = (r.lines || []).join('\n') || 'No log files yet.';
+  const logOutput = $('logOutput');
+  const formatted = (r.lines || []).map(line => {
+    try {
+      const obj = JSON.parse(line);
+      // RED/GREEN coloring for shadow_settled trades (2026-12-01)
+      if (obj.kind === 'shadow_settled') {
+        const isWin = obj.outcome === 'WIN';
+        const color = isWin ? '#2ee6a8' : '#ff2b2b';
+        const symbol = isWin ? '✓' : '✗';
+        const pnlColor = obj.pnl >= 0 ? '#2ee6a8' : '#ff2b2b';
+        return `<span style="color:${color};font-weight:bold">${symbol} ${obj.outcome}</span> ${obj.market_id} ${obj.side} @${obj.price} <span style="color:${pnlColor};font-weight:bold">pnl=${obj.pnl}</span> [${obj.strategy}]`;
+      }
+      return line;
+    } catch (e) { return line; }
+  });
+  logOutput.innerHTML = formatted.length ? formatted.join('<br>') : 'No log files yet.';
+  logOutput.style.lineHeight = '1.6';
 }
 
 // --- equity chart, drawn from server-rendered data ---

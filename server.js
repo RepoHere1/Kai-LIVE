@@ -3117,11 +3117,26 @@ async function postAllNoOrder(position, action, exit_price) {
 // ---------------------------------------------------------------------------
 // Logs + SSE
 // ---------------------------------------------------------------------------
+// TAPE FORMATTER (2026-12-01): console output with red/green coloring for trades
+function formatTapeLine(kind, obj) {
+  const h = new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const mode = state.mode === 'live' ? 'LIVE' : 'DRY';
+  if (kind === 'shadow_settled') {
+    const outcome = obj.outcome === 'WIN' ? '\x1b[32m✓ WIN\x1b[0m' : '\x1b[31m✗ LOSS\x1b[0m';
+    const pnl = obj.pnl || 0;
+    const color = pnl >= 0 ? '\x1b[32m' : '\x1b[31m';
+    return `[${h}][${mode}] ${outcome} ${obj.market_id} ${obj.side} @${obj.price} ${color}pnl=${pnl}\x1b[0m [${obj.strategy}]`;
+  }
+  return null;  // other kinds don't get tape formatting
+}
 function log(kind, obj) {
   const line = { at: new Date().toISOString(), kind, ...obj };
   state.logs.unshift(JSON.stringify(line));
   if (state.logs.length > 2000) state.logs.pop();
   noteProvenance({ kind, ...obj, at: line.at });
+  // TAPE OUTPUT (2026-12-01): certain log kinds print to console with colors
+  const tapeLine = formatTapeLine(kind, obj);
+  if (tapeLine) console.log(tapeLine);
   save();
 }
 let lastServedView = null;
