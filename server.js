@@ -42,6 +42,7 @@ const conviction = require('./conviction');
 const calibrationMod = require('./calibration'); // THE VACCINE (see noBook + boot-counter wiring)
 const quote_stream = require('./quote_stream');
 const dataFacts = require('./data_facts');
+const EXIT_LAW = require('./exit_law');
 const certainty = require('./certainty');
 const { KalshiWS } = require('./kalshi_ws');
 const { CoinbaseWS } = require('./coinbase_ws');
@@ -1060,6 +1061,13 @@ function loadState() {
   return base;
 }
 let state = loadState();
+// EXIT LAW AT BOOT (2026-12-02): the risk config in git can ask for a stop loss or a take
+// profit - it did, on 2026-12-02, when the paper book's config was copied here with
+// stop_loss 0.2. The law strips them so a config merge can never re-arm a fee exit.
+const EXIT_LAW_STRIPPED = EXIT_LAW.neutralize(state.runtime);
+if (EXIT_LAW_STRIPPED.length) {
+  console.error('[EXIT_LAW] config asked for early exits - stripped: ' + EXIT_LAW_STRIPPED.join(', '));
+}
 global.__KAI_TRADE_BLOCKED = !!state.safe_mode;
 // TRANSMISSION GATE (operator order 2026-11-08): live order transmission to
 // Kalshi is OFF until the operator explicitly flips it. Default is FALSE
@@ -1758,6 +1766,9 @@ function noteClipOutcome(pnl) {
 }
 
 function bookLiveExit(pos, qty, exitPrice, feePerContract, reason) {
+  // EXIT LAW (2026-12-02): this is the PARTIAL-sell path - the one that let the old book
+  // shave positions for a fee. Refused unless the reason is a terminal exchange event.
+  if (!EXIT_LAW.assertHold(reason, { fn: 'bookLiveExit', market_id: pos && pos.market_id, qty, exit: exitPrice })) return;
   const idx = state.live.positions.indexOf(pos);
   if (idx === -1 || !(pos.qty > 0)) return;
   const qtyX = Math.min(qty, pos.qty);
@@ -1818,6 +1829,9 @@ function bookLiveExit(pos, qty, exitPrice, feePerContract, reason) {
 }
 
 function closeLivePosition(pos, exitPrice, reason, result) {
+  // EXIT LAW (2026-12-02): we hold to expiry. stop_loss / take_profit / trail_stop /
+  // time_decay / manual are refused here, before the position leaves the book.
+  if (!EXIT_LAW.assertHold(reason, { fn: 'closeLivePosition', market_id: pos && pos.market_id, exit: exitPrice })) return false;
   const idx = state.live.positions.indexOf(pos);
   if (idx === -1) return;
   state.live.positions.splice(idx, 1);
@@ -3056,6 +3070,11 @@ function closeAllNoPosition(position_id, exit_price, exit_reason) {
   if (idx === -1) return { error: 'Position not found' };
 
   const pos = book.positions[idx];
+  // EXIT LAW (2026-12-02): the all_no book closes through here too - same hold-to-expiry
+  // rule, no exemption for a second book inside the same process.
+  if (!EXIT_LAW.assertHold(exit_reason, { fn: 'closeAllNoPosition', market_id: pos && pos.market_id, exit: exit_price })) {
+    return { error: 'EXIT LAW: refused early exit (' + exit_reason + '); hold to expiry' };
+  }
   const proceeds = Number((pos.quantity * exit_price).toFixed(2));
   // BOTH legs, Kalshi formula: 0.07*p*(1-p) per contract.
   const fee_exit = Number((pos.quantity * 0.07 * exit_price * (1 - exit_price)).toFixed(4));
