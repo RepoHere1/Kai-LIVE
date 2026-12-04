@@ -168,7 +168,16 @@ function OutcomeTxt($row) {
   return ("risk -`${0} / win +`${1}" -f ('{0:0.00}' -f $risk), ('{0:0.00}' -f $win))
 }
 
-function Line([string]$color, [string]$text) {
+# PnL RENDER (operator order 2026-12-04): every per-line result carries the DOLLAR SIGN and a
+# space after the equals, with the sign kept inside the number: PnL= $26.13 / PnL= -$26.13.
+# BalTxt stays the bare-number helper for column math; this is the display form for money.
+function PnlTxt($v) {
+  if ($null -eq $v) { return '?' }
+  try { $x = [double]$v } catch { return '?' }
+  $a = [Math]::Abs([Math]::Round($x, 2)).ToString('0.00')
+  if ($x -lt 0) { return ('-$' + $a) }
+  return ('$' + $a)
+}function Line([string]$color, [string]$text) {
   Write-Host ("[{0}][{1}] " -f (Get-Date -Format 'HH:mm:ss'), $Cfg.Tag) -NoNewline -ForegroundColor DarkGray
   Write-Host $text -ForegroundColor $color
 }
@@ -341,7 +350,7 @@ while ($true) {
         $knownRT[$key] = $true
         if ($t.strategy -ne 'all_no_markets') {
           $col = if ([double]$t.pnl -gt 0) { 'Green' } else { 'Red' }
-          Line $col ("LANE CLOSE [{0}] {1} {2} in={3} out={4} pnl={5} [{6}]" -f $t.strategy, $t.market_id, $t.side, $t.entry_price, $t.exit_price, $t.pnl, $t.exit_reason)
+          Line $col ("LANE CLOSE [{0}] {1} {2} in={3} out={4} PnL= {5} [{6}]" -f $t.strategy, $t.market_id, $t.side, $t.entry_price, $t.exit_price, (PnlTxt $t.pnl), $t.exit_reason)
         }
       }
     }
@@ -373,7 +382,7 @@ while ($true) {
           # settle with no outcome/pnl is a sweep - real labels, never blanks.
           $outTxt = if ($e.outcome) { $e.outcome } else { 'SWEPT' }
           $pnlTxt = if ($null -ne $e.pnl) { $e.pnl } else { 'n/a' }
-          $shadowTxt = "SHADOW {0} {1} {2} @{3} pnl={4} [{5}]" -f $outTxt, $e.market_id, $e.side, $e.price, $pnlTxt, $e.strategy
+          $shadowTxt = "SHADOW {0} {1} {2} @{3} PnL= {4} [{5}]" -f $outTxt, $e.market_id, $e.side, $e.price, (PnlTxt $pnlTxt), $e.strategy
           $scol = if ($e.outcome -eq 'WIN') { 'Green' } else { 'White' }
           Line $scol $shadowTxt
         }
