@@ -1,1 +1,59 @@
-[]
+[
+  {
+    "id": "full-blast-live-2026-12-03",
+    "opened_at": "2026-12-04T00:10:46.014Z",
+    "registered_at": "2026-12-04T00:10:46.040Z",
+    "hypothesis": "All ten LIVE lanes running, DRY config copied in, edge-law corridor 0.33-0.49, own API key: net expectancy per settled LIVE trade stays positive and throughput rises above 1 per hour.",
+    "expect": "up",
+    "knobs": {
+      "lanes": "10/10",
+      "max_price": "0.97",
+      "min_edge": "0.0005",
+      "cooldown": "8s",
+      "edge_law": "on"
+    },
+    "before": {},
+    "note": "Started the moment both books went full blast and LIVE got its own key.",
+    "baseline": {
+      "n": 5,
+      "cpt": -0.06808,
+      "wr": 20,
+      "t": -0.4055971798161218
+    },
+    "status": "open",
+    "evals": [
+      {
+        "at": "2026-12-04T00:10:52.022Z",
+        "id": "full-blast-live-2026-12-03",
+        "n": 0,
+        "cpt": 0,
+        "wr": 0,
+        "t": 0,
+        "verdict": "insufficient",
+        "bar": 2,
+        "halves": {
+          "h1": 0,
+          "h2": 0,
+          "agree": false
+        },
+        "delta_vs_baseline": 0
+      }
+    ],
+    "last_eval": {
+      "at": "2026-12-04T00:10:52.022Z",
+      "id": "full-blast-live-2026-12-03",
+      "n": 0,
+      "cpt": 0,
+      "wr": 0,
+      "t": 0,
+      "verdict": "insufficient",
+      "bar": 2,
+      "halves": {
+        "h1": 0,
+        "h2": 0,
+        "agree": false
+      },
+      "delta_vs_baseline": 0
+    }
+  }
+]
