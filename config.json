@@ -8,7 +8,7 @@
     "stop_loss": null,
     "max_exposure_pct": 0.99,
     "max_position_pct": 0.95,
-    "max_order_dollars": 2,
+    "max_order_dollars": 1,
     "all_no": {
       "min_entry_price": 0.15,
       "max_no_price": 0.49,
@@ -132,7 +132,7 @@
     "whales": {
       "enabled": false
     },
-    "tiny_max_pct": 0.12,
+    "tiny_max_pct": 0.3,
     "yes_min_edge": 0,
     "rehab_dna_enforce": false,
     "all_no_live": true,
