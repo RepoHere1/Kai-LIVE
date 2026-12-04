@@ -72,16 +72,16 @@
     "min_tau_sec": 5,
     "min_kelly": 0.00005,
     "trading_hours": {
-      "_comment": "C0 refresh 2026-11-16 (crowd brain, operator-approved spec): shadow scoreboard n=1842 graded. good_utc drops 15Z (-1.3c/ct n=190) and admits 22Z/0Z/5Z/4Z (+14.0/+13.9/+11.1/+9.7c/ct, n>=80 each). blocked_utc adds 17Z (-9.6c/ct n=238, the worst hour; spec evidence '17Z/9Z/23Z bleed'). 21Z stays blocked by the trading-hours law even though the detective's own_db shows +0.24/ct there - the blocking law wins (2026-11-14 precedent).",
-      "blocked_utc": [],
+      "blocked_utc": [
+        3,
+        11
+      ],
       "good_utc": [
-        0,
-        4,
+        2,
         5,
-        13,
-        16,
-        20,
-        22
+        9,
+        10,
+        12
       ]
     },
     "alpha_clamp": false,
@@ -133,7 +133,8 @@
     "whales": {
       "enabled": false
     },
-    "tiny_max_pct": 0.12
+    "tiny_max_pct": 0.12,
+    "yes_min_edge": 0.02
   },
   "trading_hours": {
     "_comment": "2026-11-15 ported from Mirror (docs only - the law lives in state.runtime.trading_hours): h8/h9 hole (h9 0 pct wr minus 15.25 n=20, h8 33 pct minus 4.87 n=21), 21/23 toxic. Good: 13,15,16,20.",

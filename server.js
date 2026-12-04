@@ -2085,7 +2085,13 @@ async function engineTick() {
     if (price < minPrice) { ls.skips++; ls.last_skip = 'entry price ' + price + ' below floor'; continue; }
     
     // Lane-specific edge threshold (DRY: looser for analysis)
-    const minEdge = lc.min_edge ?? state.runtime.min_edge;
+    // SIDE-AWARE EDGE FLOOR (2026-12-03, ported from the paper book). Net of fees the NO side
+    // carried +6.31 c/ct over 1,147 settled trades while the YES side ran -3.70 over 405
+    // (-$136.28). YES needs more evidence, not a ban: runtime.yes_min_edge raises its bar only.
+    const yesFloor = (String(side).toUpperCase() === 'YES')
+      ? Math.max(0, Number(state.runtime.yes_min_edge) || 0)
+      : 0;
+    const minEdge = Math.max(Number(lc.min_edge ?? state.runtime.min_edge) || 0, yesFloor);
     if (result.edge < minEdge) { ls.skips++; ls.last_skip = 'no edge (' + result.edge.toFixed(4) + ' < ' + minEdge + ')'; continue; }
     
     // Lane-specific confidence threshold (DRY: looser for analysis)
