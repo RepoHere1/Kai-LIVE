@@ -5247,7 +5247,17 @@ async function boot() {
 
   // Keep every lane's series quoted even when no lane is running, so the
   // provenance block on the page always names a dry host and a fresh quote.
+  // CASH-SEED QUIET WINDOW (2026-12-03): the book is fail-closed on cash - no anchor, no
+  // orders - and on this account the signed /portfolio/balance read competes for the same
+  // 600-token bucket as every /markets call (50 tokens each). At boot the warm loop fired
+  // immediately and drank the bucket before the balance read landed, so cash stayed unknown
+  // for hours and NOTHING could be sized no matter how good the signal was. For the first two
+  // minutes nothing quotes; the single signed read gets the bucket to itself, anchors the
+  // ledger, and the book can trade for the rest of the process lifetime.
+  const BOOT_QUIET_MS = 120000;
+  const bootedAt = Date.now();
   setInterval(async () => {
+    if (Date.now() - bootedAt < BOOT_QUIET_MS) return;
     for (const lane of LANES) {
       if (!lane.seriesList || !lane.seriesList.length) continue;
       if (!laneState(lane.name).running) continue; // read budget: quote only running lanes
