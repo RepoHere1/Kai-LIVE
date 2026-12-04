@@ -1506,24 +1506,35 @@ async function fetchOptionsChain(series) {
 }
 
 async function marketsForSeries(series, limit) {
-  const key = series + ':' + (limit || 5);
-  const hit = marketCache.get(key);
-  // Static-only cache (bids stream in via quote_stream). SUCCESS stays at 30s
-  // for quote freshness, but a FAILED fetch cools down for 180s: under IP-level
-  // 429 saturation (both books share one IP) a failing series re-hammered every
-  // 30s kept the budget permanently exhausted (ported from Mirror 926f5b1).
-  if (hit && Date.now() - hit.at < (hit.source === 'error' ? 180000 : 30000)) return hit;
+  // ONE CACHE ENTRY PER SERIES (2026-12-03, item 5 "quiet the live key").
+  // The key used to be series + ':' + limit, so the SAME series was fetched three or four
+  // times inside a single 30s window - once for a depth-5 scan, once for depth-12, once for a
+  // depth-40 ladder - and every one of those was a separate request against a key that was
+  // already returning HTTP 429 on its balance reads. Measured: 5 failed balance reads every
+  // 10 minutes, each one a real order that could not be sized.
+  // Now the cache is keyed by SERIES and remembers the depth it was fetched at, so a shallow
+  // scan is served by a deeper fetch that already happened. Market LISTS are static within a
+  // minute (prices stream separately via quote_stream), so 45s is still fresh.
+  const want = Number(limit) || 5;
+  const hit = marketCache.get(series);
+  if (hit) {
+    const age = Date.now() - hit.at;
+    const ttl = hit.source === 'error' ? 180000 : 45000;
+    // A cached fetch answers the question only if it went at least as deep as this caller asks.
+    if (age < ttl && (hit.limit || 5) >= want) return hit;
+  }
+  const fetchLimit = Math.max(want, (hit && hit.limit) || 0);
   try {
-    const r = await kalshi.get('/markets', { query: { limit: limit || 5, status: 'open', series_ticker: series }, ttlMs: 1500 });
+    const r = await kalshi.get('/markets', { query: { limit: fetchLimit, status: 'open', series_ticker: series }, ttlMs: 1500 });
     const ms = ((r.data && r.data.markets) || []).map(quoteFromMarket);
     quote_stream.note(ms);
     for (const q of ms) recordFact(quote_stream.apply(q));
-    const out = { at: Date.now(), markets: ms, source: r.source, host: r.host, ms: r.ms, fetched_at: r.at };
-    marketCache.set(key, out);
+    const out = { at: Date.now(), limit: fetchLimit, markets: ms, source: r.source, host: r.host, ms: r.ms, fetched_at: r.at };
+    marketCache.set(series, out);
     return out;
   } catch (e) {
-    const out = { at: Date.now(), markets: [], source: 'error', error: String(e.message || e), ms: null };
-    marketCache.set(key, out);
+    const out = { at: Date.now(), limit: fetchLimit, markets: [], source: 'error', error: String(e.message || e), ms: null };
+    marketCache.set(series, out);
     return out;
   }
 }

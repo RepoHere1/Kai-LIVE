@@ -5,6 +5,16 @@ $outLog = Join-Path $repo 'server-out.log'
 $errLog = Join-Path $repo 'server-err.log'
 $port = 8788
 
+# SIGNED-READ PACING (2026-12-03, operator: "quiet the live key").
+# The pacer defaulted to 200 tps x 0.25 safety = 50 req/s against a key whose AUTHENTICATED
+# limit is far lower, and the result was measurable: ~5 failed /portfolio/balance reads every
+# 10 minutes, each one a real order that could not be sized (the book is fail-closed on cash -
+# an unanchored ledger places nothing). The market cache already serves one entry per series,
+# so 40 tps x 0.25 = 10 req/s is still more than the engine consumes. This is about keeping
+# the SIGNED endpoints reachable, not about slowing trading down.
+$env:KAI_KALSHI_TPS = '40'
+$env:KAI_KALSHI_BUCKET = '200'
+
 # Kill any existing node on this port
 # ONLY THE LISTENER (2026-11-30). The filter used to be `Select-String ":$port "`, which matches EVERY
 # line containing that port - including ESTABLISHED connections owned by OTHER processes - so a restart
