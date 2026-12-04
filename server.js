@@ -43,6 +43,9 @@ const calibrationMod = require('./calibration'); // THE VACCINE (see noBook + bo
 const quote_stream = require('./quote_stream');
 const dataFacts = require('./data_facts');
 const EXIT_LAW = require('./exit_law');
+// LEARN (2026-12-03): the adaptive layer, same file as the paper book. Policy path/switch are
+// resolved after state loads; see "LEARN AT BOOT".
+const LEARN = require('./learn');
 const certainty = require('./certainty');
 const { KalshiWS } = require('./kalshi_ws');
 const { CoinbaseWS } = require('./coinbase_ws');
@@ -1068,6 +1071,13 @@ const EXIT_LAW_STRIPPED = EXIT_LAW.neutralize(state.runtime);
 if (EXIT_LAW_STRIPPED.length) {
   console.error('[EXIT_LAW] config asked for early exits - stripped: ' + EXIT_LAW_STRIPPED.join(', '));
 }
+// LEARN AT BOOT (2026-12-03): policy file + switch, resolved after state exists. Absent file or
+// learn_enabled=false means no interference - the learner can always be switched off without a
+// code change, which is the only way a self-adjusting layer is safe on real money.
+const LEARN_FILE = path.join(HERE, 'learn', 'policy.json');
+const LEARN_ON = !(state.runtime && state.runtime.learn_enabled === false);
+console.log('[LEARN] adaptive gate ' + (LEARN_ON ? 'ON' : 'OFF') + ' — policy ' +
+  (fs.existsSync(LEARN_FILE) ? 'loaded (learn/policy.json)' : 'not built yet (run: node learn_run.js update)'));
 global.__KAI_TRADE_BLOCKED = !!state.safe_mode;
 // TRANSMISSION GATE (operator order 2026-11-08): live order transmission to
 // Kalshi is OFF until the operator explicitly flips it. Default is FALSE
@@ -2102,6 +2112,16 @@ async function engineTick() {
     if (result.edge < minEdge) { ls.skips++; ls.last_skip = 'no edge (' + result.edge.toFixed(4) + ' < ' + minEdge + ')'; continue; }
     
     // Lane-specific confidence threshold (DRY: looser for analysis)
+    // LEARN GATE (2026-12-03): the adaptive layer's verdict on this lane+side+price-band cell.
+    // Same rules as the paper book: deny only cells with enough evidence AGAINST them, boost
+    // cells with enough evidence FOR them, allow everything still learning. No lane is closed.
+    if (LEARN_ON) {
+      const pol = LEARN.loadPolicy(LEARN_FILE);
+      const lv = LEARN.consult(pol, lane.name, side, price);
+      if (!lv.allow) { ls.skips++; ls.last_skip = lv.why; continue; }
+      if (lv.boost) log('learn_boost', { lane: lane.name, ticker: q.ticker, cell: lv.key, adj: lv.cell.adj, t: lv.cell.t, n: lv.cell.n });
+    }
+
     // CONFIDENCE FLOOR (2026-12-03): the lane table's own defaults (0.25-0.35) were silently
     // beating runtime.min_confidence (0.1) - the config said 0.1 and xrp_1h_updown was refusing
     // at '0.32 < 0.35'. Runtime now wins when it is set, so one number in config governs every
