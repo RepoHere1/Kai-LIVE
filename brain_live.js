@@ -122,7 +122,14 @@ function edgeMetric(winRate, lossRate, likelihood) {
 // ---------------------------------------------------------------------------
 function evaluate(params) {
   const { q, spotPrice, strike, tau, perSecVol, volWindow, quotes, weights, identity = IDENTITY, perpTilt } = params;
-  const t = TUNE[identity] || TUNE.DRY;
+  // PROB_FLOOR AS A KNOB (2026-12-03, ported from the paper brain). 0.65 is the biggest
+  // throughput gate in the live book: it refused candidates on the very price band the settled
+  // ledger says is worth +16 to +24 c/ct net, and the logs read 'probability floor (0.43 <
+  // 0.65)' on repeat. A caller may pass `probFloor` (runtime.prob_floor); absent, the identity
+  // default stands, so nothing changes for a caller that does not set it.
+  const t = (params && Number.isFinite(Number(params.probFloor)))
+    ? Object.assign({}, TUNE[identity] || TUNE.DRY, { prob_floor: Number(params.probFloor) })
+    : (TUNE[identity] || TUNE.DRY);
   const regime = classifyRegime(spotPrice ? { vol_per_sec: perSecVol } : null, quotes, volWindow);
   const out = {
     side: null, confidence: 0, edge: 0, prob: null, fair: null,

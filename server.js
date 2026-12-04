@@ -2040,7 +2040,15 @@ async function engineTick() {
       q, spotPrice: s.price, strike: q.strike, tau, perSecVol: perSec,
       volWindow, fills, history: ls.price_history || [],
       quotes: allQuotes, weights: state.signal_weights,
-      perpTilt: perp.biasFor(lane.spot).bias
+      perpTilt: perp.biasFor(lane.spot).bias,
+      // PROB_FLOOR NOW CROSSES INTO LIVE (2026-12-03, parity with the winning DRY config).
+      // The identity default for LIVE is 0.65, and it was refusing candidates on the very
+      // band that pays: this book's own logs read 'probability floor (0.40 < 0.65)' on repeat
+      // while the settled ledger says the 0.15-0.33 price band is worth +16 to +24 c/ct net.
+      // A probability floor and a price wall are different guards; the price wall (0.15-0.49),
+      // the per-lane edge floors and certainty.max_margin all still bind. undefined keeps the
+      // old default, so nothing changes unless runtime.prob_floor is set.
+      probFloor: (state.runtime && Number.isFinite(Number(state.runtime.prob_floor))) ? Number(state.runtime.prob_floor) : undefined,
     });
 
     ls.last_edge = result.edge || 0;
@@ -2089,10 +2097,18 @@ async function engineTick() {
       ls.skips++; ls.last_skip = 'fair below floor (' + Number(result.fair).toFixed(2) + ' < ' + minFairEntry + ')'; continue;
     }
 
-    // Portfolio heat check (lane-specific exposure)
-    const totalExposure = state.live.positions.reduce((a, p) => a + (p.cost || 0), 0);
+    // PORTFOLIO HEAT — HONEST DENOMINATOR (ported from DRY, 2026-12-03). The old test was
+    // E > pct * liveCash(), and liveCash() is FREE cash (already net of deployed exposure),
+    // so the effective cap was pct/(1+pct) of equity — a 0.99 knob enforced 49.7%. Now it is
+    // exposure against EQUITY, so the knob means what it says. max_exposure_pct is set to 0.5
+    // in this book, which is the same 49.7% the old arithmetic produced: the number becomes
+    // honest without adding a cent of risk. Raising it is a separate, explicit decision.
+    const laneExposure = state.live.positions.reduce((a, p) => a + (p.cost || 0), 0);
+    const liveEquityForHeat = Number((await liveCash())) + laneExposure;
     const maxExposurePct = lc.max_exposure_pct ?? state.runtime.max_exposure_pct ?? 0.3;
-    if (totalExposure > (await liveCash()) * maxExposurePct) { ls.skips++; ls.last_skip = 'portfolio heat limit'; continue; }
+    if (liveEquityForHeat > 0 && laneExposure > liveEquityForHeat * maxExposurePct) {
+      ls.skips++; ls.last_skip = 'portfolio heat limit (' + laneExposure.toFixed(2) + ' > ' + (liveEquityForHeat * maxExposurePct).toFixed(2) + ')'; continue;
+    }
 
     // Kelly sizing check (lane-specific)
     const kellyFraction = Math.max(0, result.edge / (1 - price));
@@ -2104,8 +2120,19 @@ async function engineTick() {
     const cooldown = Number(cooldownSec) * 1000;
     if (lastEntry < cooldown) { ls.skips++; ls.last_skip = 'cooldown ' + Math.ceil((cooldown - lastEntry) / 1000) + 's'; continue; }
 
-    const held = state.live.positions.filter(p => p.strategy === lane.name).length;
-    if (held >= 1) { ls.skips++; ls.last_skip = 'already holding'; continue; }
+    // LANE CONCURRENCY — PORTED FROM DRY (2026-12-03). This used to be `if (held >= 1)`,
+    // i.e. ONE position per lane, ever. Nine lanes meant the book could never hold more than
+    // nine positions no matter what its balance or its edge was - that single line was the
+    // hardest throughput cap in the live book, and DRY does not have it. DRY's rule is now
+    // used: one position PER MARKET (no double-dipping the same market) plus a per-lane cap.
+    // Default 3 per lane; runtime.lane_max_concurrent raises it without a code change, and
+    // cash, the heat gate and the order cap all still bind downstream.
+    const laneHeld = state.live.positions.filter(p => p.strategy === lane.name);
+    if (laneHeld.some(p => p.market_id === q.ticker)) { ls.skips++; ls.last_skip = 'already in this market'; continue; }
+    const laneCap = Number(lc.max_concurrent) > 0
+      ? Number(lc.max_concurrent)
+      : (Number(state.runtime.lane_max_concurrent) > 0 ? Number(state.runtime.lane_max_concurrent) : 3);
+    if (laneHeld.length >= laneCap) { ls.skips++; ls.last_skip = 'lane at max concurrent (' + laneCap + ')'; continue; }
 
     // Max hold time check
     const maxHoldMs = state.runtime.max_hold_sec * 1000 || 300000;
