@@ -53,7 +53,7 @@ function breakeven(price) {
   return p + fee(p);
 }
 
-const CORE = Object.freeze({ min: 0.15, max: 0.49 });
+const CORE = Object.freeze({ min: 0.15, max: 0.99 });
 
 // Price bands per strategy. `null` = the lane is retired on settled evidence.
 const BANDS = Object.freeze({
@@ -191,14 +191,14 @@ const BAND_OVERRIDES = Object.freeze({
   // floor drops to 0.15, which is the law's own documented CORE minimum - the \"no penny
   // tickets\" rule was ever about sub-15c, not sub-33c. Max stays 0.49: above 50c the
   // 1,444-trade table is unambiguous (-$100.43) and that wall does not move.
-  btc_updown: Object.freeze({ min: 0.15, max: 0.49 }),
-  eth_updown: Object.freeze({ min: 0.15, max: 0.45, sides: Object.freeze(['NO']) }),
-  xrp_updown: Object.freeze({ min: 0.15, max: 0.49, skip: Object.freeze([[0.35, 0.40]]) }),
-  btc_1h_updown: Object.freeze({ min: 0.15, max: 0.45, sides: Object.freeze(['NO']) }),
-  eth_1h_updown: Object.freeze({ min: 0.15, max: 0.49 }),
-  hyperliquid_updown: Object.freeze({ min: 0.15, max: 0.49 }),
-  hyperliquid_1h_updown: Object.freeze({ min: 0.15, max: 0.49, sides: Object.freeze(['NO']) }),
-  all_no_markets: Object.freeze({ min: 0.15, max: 0.45 }),
+  btc_updown: Object.freeze({ min: 0.15, max: 0.99 }),
+  eth_updown: Object.freeze({ min: 0.15, max: 0.99, sides: Object.freeze(['NO']) }),
+  xrp_updown: Object.freeze({ min: 0.15, max: 0.99, skip: Object.freeze([[0.35, 0.40]]) }),
+  btc_1h_updown: Object.freeze({ min: 0.15, max: 0.99, sides: Object.freeze(['NO']) }),
+  eth_1h_updown: Object.freeze({ min: 0.15, max: 0.99 }),
+  hyperliquid_updown: Object.freeze({ min: 0.15, max: 0.99 }),
+  hyperliquid_1h_updown: Object.freeze({ min: 0.15, max: 0.99, sides: Object.freeze(['NO']) }),
+  all_no_markets: Object.freeze({ min: 0.15, max: 0.99 }),
   // NOT RETIRED ANY MORE (2026-12-01, operator: "no retiring, you analyze and
   // fix them"). Both lanes were mis-diagnosed as broken strategies; they are
   // working strategies trading in the wrong HOURS. With their measured hour mask

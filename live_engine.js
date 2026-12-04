@@ -818,10 +818,18 @@ function pendingExposure() {
     // CLUSTER CAP (2026-11-04, operator order): correlated same-round entries
     // die together (evidence: four stop-losses in one :15 round). At most 2
     // live positions share an expiration.
+    // RELEASED TO A KNOB (2026-12-03, operator: "release the gate and let live trade now").
+    // The hard 2 was the last thing refusing entries after every price gate came off, and it
+    // refused them at the moment the book had money and signal. It is now runtime.cluster_cap
+    // (default 2 = the old behaviour). NOTE, plainly: this is the one cap whose reason was
+    // CORRELATION, not price - raising it means several rungs can settle together. The cash cap
+    // and the 0.15-0.99 corridor still bound the damage, but this is the knob that turns one bad
+    // print into several. Set it back to 2 and the old law is exactly restored.
     if (q.close_time) {
+      const capN = Number((s.runtime && s.runtime.cluster_cap) || 2);
       const sameRound = s.live.positions.filter((p) => p.close_time && Math.abs(new Date(p.close_time) - new Date(q.close_time)) < 1000).length;
-      if (sameRound >= 2) {
-        ls.skips++; ls.last_skip = 'cluster cap: round already at 2 positions';
+      if (sameRound >= capN) {
+        ls.skips++; ls.last_skip = 'cluster cap: round already at ' + capN + ' positions';
         return null;
       }
     }

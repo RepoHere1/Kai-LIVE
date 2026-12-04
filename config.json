@@ -3,10 +3,10 @@
   "runtime": {
     "clip": 20,
     "min_edge": 0.0005,
-    "max_price": 0.97,
+    "max_price": 0.99,
     "min_price": 0.05,
     "stop_loss": null,
-    "max_exposure_pct": 0.5,
+    "max_exposure_pct": 0.99,
     "max_position_pct": 0.95,
     "max_order_dollars": 2,
     "all_no": {
@@ -34,7 +34,7 @@
       "_comment": "HIGH WIN RATE LANE (relaxed for lab testing). C0 2026-11-16: min_z 3->2.5 and max_concurrent 10->12 - settled 95.45% wr (21/22, calib gap 1.5c) deserves more sample rate; feed-age gate 2000ms kept.",
       "enabled": true,
       "min_prob": 0.55,
-      "max_price": 0.99,
+      "max_price": 0.97,
       "min_margin": 0.002,
       "min_tau_sec": 10,
       "max_tau_sec": 180,
@@ -94,7 +94,7 @@
       "edge_floor_good": 0.03,
       "enabled": false
     },
-    "cluster_cap": 20,
+    "cluster_cap": 6,
     "committee": {
       "_comment": "C5 crowd brain 2026-11-16: five LLM personas (kilo free tier) vote on certainty-gate survivors. <=10 conventions/hour, memoized per market per 30m. SHADOW LAW: papers committee:consensus/divergence rows - the LLM never orders, never sizes. A persona overclaiming >=8c over n>=50 is auto-benched 48h.",
       "enabled": true,
@@ -133,7 +133,7 @@
       "enabled": false
     },
     "tiny_max_pct": 0.12,
-    "yes_min_edge": 0.02,
+    "yes_min_edge": 0,
     "rehab_dna_enforce": false,
     "all_no_live": true,
     "cash_trust_stale_min": 30
