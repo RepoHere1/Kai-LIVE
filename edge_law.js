@@ -181,14 +181,24 @@ function paysAt(price, prob) {
 // not a bad model; it was a bad SIZE. That is a knob, and it is now capped.
 // ---------------------------------------------------------------------------
 const BAND_OVERRIDES = Object.freeze({
-  btc_updown: Object.freeze({ min: 0.33, max: 0.49 }),
-  eth_updown: Object.freeze({ min: 0.30, max: 0.45, sides: Object.freeze(['NO']) }),
-  xrp_updown: Object.freeze({ min: 0.33, max: 0.49, skip: Object.freeze([[0.35, 0.40]]) }),
-  btc_1h_updown: Object.freeze({ min: 0.33, max: 0.45, sides: Object.freeze(['NO']) }),
-  eth_1h_updown: Object.freeze({ min: 0.33, max: 0.49 }),
-  hyperliquid_updown: Object.freeze({ min: 0.33, max: 0.49 }),
+  // THE 33c FLOOR WAS COSTING MONEY (2026-12-03). Measured net of fees on the DRY settled
+  // ledger, by price actually paid:
+  //     0.15-0.25  n= 59   +16.59 c/ct
+  //     0.25-0.33  n= 67   +23.79 c/ct   <- both of these were BLOCKED by the 0.33 floor
+  //     0.33-0.40  n=209    +8.71 c/ct
+  //     0.40-0.49  n=894    +0.05 c/ct   <- the band the law was actually admitting: flat
+  // So the wall was keeping out the best band in the book and letting in the worst. The
+  // floor drops to 0.15, which is the law's own documented CORE minimum - the \"no penny
+  // tickets\" rule was ever about sub-15c, not sub-33c. Max stays 0.49: above 50c the
+  // 1,444-trade table is unambiguous (-$100.43) and that wall does not move.
+  btc_updown: Object.freeze({ min: 0.15, max: 0.49 }),
+  eth_updown: Object.freeze({ min: 0.15, max: 0.45, sides: Object.freeze(['NO']) }),
+  xrp_updown: Object.freeze({ min: 0.15, max: 0.49, skip: Object.freeze([[0.35, 0.40]]) }),
+  btc_1h_updown: Object.freeze({ min: 0.15, max: 0.45, sides: Object.freeze(['NO']) }),
+  eth_1h_updown: Object.freeze({ min: 0.15, max: 0.49 }),
+  hyperliquid_updown: Object.freeze({ min: 0.15, max: 0.49 }),
   hyperliquid_1h_updown: Object.freeze({ min: 0.15, max: 0.49, sides: Object.freeze(['NO']) }),
-  all_no_markets: Object.freeze({ min: 0.30, max: 0.45 }),
+  all_no_markets: Object.freeze({ min: 0.15, max: 0.45 }),
   // NOT RETIRED ANY MORE (2026-12-01, operator: "no retiring, you analyze and
   // fix them"). Both lanes were mis-diagnosed as broken strategies; they are
   // working strategies trading in the wrong HOURS. With their measured hour mask
