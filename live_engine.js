@@ -245,12 +245,41 @@ function create(deps) {
       const age = bal.cash_at ? now - bal.cash_at : null;
       return { cash: bal.cash, stale: age == null || age > CASH_TRUST_MS, age_ms: age, source: 'live_read' };
     }
-    // ERADICATED (operator order 2026-11-04): this used to fall back to the
-    // PERSISTED state.live.last_balance for up to 20 minutes after a restart -
-    // the last snapshot leak. A number no live source confirmed in THIS
-    // process is not money: cash unknown = no sizing, no exceptions. The
-    // ledger above is NOT a persisted snapshot - it is anchored in THIS
-    // process by a confirmed read and updated only by booked money events.
+    // BOUNDED STALE-CASH TRUST (2026-12-03, operator: "make live live... and win now").
+    // The 2026-11-04 eradication of this fallback was right at the time: an UNBOUNDED 20-minute
+    // snapshot let a restart place orders on money nobody had confirmed. But the reason it was
+    // needed never went away - this account's signed bucket is 10 tokens, one /portfolio/balance
+    // costs all 10, and every 429 leaves cash unknown, which is fail-closed = zero orders. That
+    // is not safety, that is a book that cannot trade.
+    // So it comes back BOUNDED and OPT-IN: runtime.cash_trust_stale_min (default 0 = OFF, the old
+    // behaviour) lets a persisted anchor be used for at most N minutes, and the risk is capped
+    // independently by tiny_max_pct / max_order_dollars, so the worst case is a single small
+    // order against a balance that is at most N minutes old.
+    const trustMin = Number((st().runtime && st().runtime.cash_trust_stale_min) || 0);
+    if (trustMin > 0) {
+      const lb = st().live && st().live.last_balance;
+      const cash = lb && num(lb.cash);
+      // `at` is written as epoch MILLISECONDS by readBalanceNow/applyStreamBalance, not an ISO
+      // string - Date.parse(1796377808550) is NaN, which would have made this whole fallback
+      // silently dead. Accept either shape.
+      const rawAt = lb ? (lb.at != null ? lb.at : lb.updated_at) : null;
+      const at = (typeof rawAt === 'number') ? rawAt : (rawAt ? Date.parse(rawAt) : NaN);
+      const age = Number.isFinite(at) ? Date.now() - at : null;
+      if (cash != null && cash > 0 && age != null && age <= trustMin * 60 * 1000) {
+        // RESTORE THE SHARD VIEW TOO. Sizing does not read `cash` - it reads the per-shard
+        // breakdown (shardBalance(target) + movable), and that array is EMPTY until a REST read
+        // lands in THIS process. That is why an $11.36 account reported "$-0.10 usable" and every
+        // lane refused with 'insufficient live cash': the money was there, the shard map was not.
+        // The persisted anchor carries the breakdown, so trust restores both together.
+        try {
+          if (Array.isArray(lb.breakdown) && lb.breakdown.length) bal.breakdown = lb.breakdown;
+          bal.cash = cash;
+          bal.cash_at = at;
+          if (bal.source == null) bal.source = 'persisted_anchor';
+        } catch (e) { }
+        return { cash, stale: true, age_ms: age, source: 'persisted_anchor', trust_min: trustMin };
+      }
+    }
     return null;
   }
 
@@ -741,9 +770,13 @@ function pendingExposure() {
       if (av && av.max_qty != null) {
         opts = Object.assign({}, opts, { maxQty: Math.min((opts && opts.maxQty) || av.max_qty, av.max_qty) });
       }
-      // REHAB DNA (2026-11-10): a lane on probation trades only inside its
-      // measured DNA - edge bar AND price band. The treatment IS the DNA.
-      if (av && av.dna) {
+      // REHAB DNA (2026-11-10): a lane on probation trades only inside its measured DNA -
+      // edge bar AND price band. The treatment IS the DNA.
+      // SWITCHABLE (2026-12-03): runtime.rehab_dna_enforce=false lets the lane trade on its
+      // ordinary gates while out-of-DNA candidates are still SHADOWED, so the next DNA
+      // generation keeps being mined from real refusals. Without this, a lane whose DNA was
+      // mined months ago on a different tune sits frozen at e.g. 'edge >= 0.2' forever.
+      if (av && av.dna && st().runtime && st().runtime.rehab_dna_enforce !== false) {
         const d = av.dna;
         const p = Number(price);
         const edgeOk = edge != null && Number(edge) >= d.edge_bar;
