@@ -42,6 +42,18 @@ separates them is inputs, timing or noise — **not the model and not the gates.
 4. **Real fees are booked by the exchange — never fabricate them here.** `fees.js` is DRY-only.
 5. **EXIT LAW is armed**: `bookLiveExit`, `closeLivePosition`, `closeAllNoPosition` all call
    `EXIT_LAW.assertHold()`. Only settlements/voids pass. Do not add a stop or a take-profit.
+6. **ORANGE MEANS A NEW REAL OPEN, AND NOTHING ELSE** (operator law, 2026-12-04). The tape's
+   orange is `#FF7200` = (255,114,0) and it is **exclusive to a new opening on the real Kalshi
+   account**. The trap: the no-VT fallback remaps a palette slot, and the previous code remapped
+   slot 14 (`Yellow`) — which the DETECTIVE hourly line prints in — so that line was silently
+   orange too. The remap now owns slot 1 (`DarkBlue`), which no line uses, and `LineOrange` has
+   exactly one call site: a newly-seen position id from `/api/tape-snapshot` → `opens` (every
+   open position the account holds, all strategies — lanes included, which the tape previously
+   never announced at all). Never spend this colour on a signal, a shadow, or a status line.
+7. **Read budget is ~17.6 tokens/s for the whole account, shared by both books.** Proved by the
+   429 headers (`cost=50`, `reset=2.84`), not by `/account/limits`. A 50-token `/markets` read is
+   the atomic unit, so a bucket cap under 50 can never issue one. Split 8 t/s + 8 t/s; when DRY
+   took 15, LIVE's balance read 429'd and the cash anchor went 18 minutes stale, hiding $1.90.
 
 ## Current gate state — released on operator instruction, UNPROVEN
 
