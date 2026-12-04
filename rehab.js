@@ -207,10 +207,20 @@ function create(deps) {
   }
 
   // ---- ENTRY DNA: enforced at the booking chokepoints ----------------------
+  // DNA OVERRIDE (2026-12-03, operator: "fix every live shit that is blocked"). A lane in
+  // probation carries the DNA profile proven for it, and refusing everything outside that
+  // profile is how eth_1h_updown froze at 'edge >= 0.2' while its live candidates run 0.09 -
+  // the lane could not trade at all, by a rule recorded months ago on a different tune. The DNA
+  // stays the default; setEnforce(false) lets the lanes run on their ORDINARY gates (edge floor,
+  // price corridor, confidence) while their records keep being measured, so the ledger decides
+  // whether the DNA or the gate was right. Wired to runtime.rehab_dna_enforce at boot.
+  let ENFORCE_DNA = true;
+  function setEnforce(v) { ENFORCE_DNA = v !== false; }
   function entryCheck(lane, edge, price) {
     const r = getRecords()[lane];
     if (!r || (r.status !== 'probation' && r.status !== 'graduated') || !r.dna) return { ok: true };
     const d = r.dna;
+    if (!ENFORCE_DNA) return { ok: true, dna: d, bypassed: true };
     const e = num(edge), p = num(price);
     if (e >= d.edge_bar && p >= d.price_min && p <= d.price_max) return { ok: true, dna: d };
     return { ok: false, dna: d, reason: 'REHAB DNA gen ' + r.gen + ': ' + lane + ' trades only at edge>=' + d.edge_bar + ' price[' + d.price_min + ',' + d.price_max + '] (got edge ' + e.toFixed(3) + ' price ' + p.toFixed(2) + ')' };
@@ -235,7 +245,7 @@ function create(deps) {
     };
   }
 
-  return { evaluate, entryCheck, report };
+  return { evaluate, entryCheck, report, setEnforce };
 }
 
 module.exports = { create };

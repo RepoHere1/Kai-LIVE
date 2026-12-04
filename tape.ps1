@@ -440,7 +440,7 @@ while ($true) {
     $sh = J "http://127.0.0.1:$($Cfg.Port)/api/shards"
     if ($sh -and $sh.shards) {
       $stxt = ($sh.shards | ForEach-Object { "s{0}:`${1}" -f $_.exchange_index, [Math]::Round([double]$_.balance,2) }) -join ' '
-      Line 'Cyan' ("SHARDS {0}" -f $stxt)
+      Line 'DarkCyan' ("SHARDS {0}" -f $stxt)
     }
     # SUPER-DETECTIVE (operator commission 2026-11-07): factual-edge mining
     # across Kalshi/Polymarket/Manifold + our own settled trades. Yellow = a

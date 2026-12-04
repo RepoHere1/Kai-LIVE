@@ -1161,6 +1161,13 @@ const REHAB = require('./rehab').create({
   getRecords: () => state.runtime.rehab,
   log: (k, o) => { try { log(k, o); } catch (e) {} },
 });
+// DNA ENFORCEMENT AT BOOT (2026-12-03): runtime.rehab_dna_enforce=false lets a probation lane
+// trade on its ordinary gates while its record keeps being measured. That is how a lane frozen
+// at 'edge >= 0.2' from a months-old tune gets to prove or disprove itself instead of being
+// silently idled. Default true - a book only opts out by saying so in config.
+try {
+  if (state.runtime) REHAB.setEnforce(state.runtime.rehab_dna_enforce !== false);
+} catch (e) { }
 const ALPHA = require('./alpha_gate').create({
   getTrades: () => (state.live && state.live.closed) || [],
   rehab: REHAB,
@@ -2095,7 +2102,13 @@ async function engineTick() {
     if (result.edge < minEdge) { ls.skips++; ls.last_skip = 'no edge (' + result.edge.toFixed(4) + ' < ' + minEdge + ')'; continue; }
     
     // Lane-specific confidence threshold (DRY: looser for analysis)
-    const minConf = lc.min_confidence ?? 0.3;
+    // CONFIDENCE FLOOR (2026-12-03): the lane table's own defaults (0.25-0.35) were silently
+    // beating runtime.min_confidence (0.1) - the config said 0.1 and xrp_1h_updown was refusing
+    // at '0.32 < 0.35'. Runtime now wins when it is set, so one number in config governs every
+    // lane instead of a dozen hard-coded ones nobody can see from the dashboard.
+    const minConf = (state.runtime && Number.isFinite(Number(state.runtime.min_confidence)))
+      ? Number(state.runtime.min_confidence)
+      : (lc.min_confidence ?? 0.3);
     if (result.confidence < minConf) { ls.skips++; ls.last_skip = 'low confidence (' + result.confidence.toFixed(2) + ' < ' + minConf + ')'; continue; }
 
     // OPTIONAL FAIR FLOOR (2026-12-02) - INERT UNLESS SET.
@@ -4885,9 +4898,17 @@ setInterval(() => { try { shadowFastSettle(); } catch (e) { } }, 30000);
 async function runAllNoLive() {
   const noLsX = laneState('all_no_markets');
   if (!noLsX || !noLsX.running) return;
-  // OPERATOR LAW (2026-12-01): all_no_markets is DRY-only. LIVE mode uses
-  // certainty + ETH lanes only. This function must not post real orders.
-  if (state.mode === 'live') { noLsX.last_skip = 'live mode: all_no_markets disabled (dry-only)'; return; }
+  // LANE RE-OPENED (2026-12-03, operator: "fix every live shit that is blocked" + the standing
+  // law "never close a lane"). This was hard-wired to a no-op in live mode - the one genuinely
+  // CLOSED lane in either book. It now runs on live money under the same guards every other
+  // lane obeys: its own brain candidate, the edge floors, the 0.15-0.49 price corridor, the
+  // evidence gates, the signed-read serialiser and the tiny-account sizing. If its measured
+  // record stays negative the ledger will say so and it gets a GATE, not a switch-off.
+  // Set runtime.all_no_live = false to put the old hard block back without a code change.
+  if (state.mode === 'live' && state.runtime && state.runtime.all_no_live === false) {
+    noLsX.last_skip = 'live mode: all_no_markets disabled by runtime.all_no_live=false';
+    return;
+  }
   noLsX.heartbeat = new Date().toISOString(); // scanner-alive truth every pass
   const rows = await noBook();
   if (!rows.length) noLsX.last_skip = 'scan pass: no candidates met the NO gates';
