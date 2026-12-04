@@ -3735,6 +3735,29 @@ if (p === '/api/calibration') {
     return json(res, {
       generated_at: new Date().toISOString(),
       book: bookData,
+      // EVERY REAL OPEN, ONE LIST (2026-12-04, operator: "use that same orange colour we
+      // picked before for all NEW REAL LIVE trade OPENS ... that colour of line in live
+      // will be exclusive to when live kalshi account has a new opening").
+      //
+      // WHAT WAS WRONG: the tape only ever saw `book.open_rows`, which is the ALL NO book.
+      // The per-asset lanes open positions through the LIVE engine into state.live.positions
+      // and NOTHING announced them - nine real-money opens could happen and the tape stayed
+      // silent. state.live.positions is the account's own record (every strategy books
+      // there), so it is published here: one row per real open, in the same shape the tape
+      // already understands. The tape paints each NEW row orange and nothing else orange.
+      opens: (state.live.positions || []).map(p => ({
+        id: p.id,
+        market_id: p.market_id,
+        strategy: p.strategy || 'unknown',
+        side: p.side || 'NO',
+        entry_price: p.entry_price,
+        quantity: (p.qty != null ? Number(p.qty) : Number(p.quantity)) || 0,
+        cost: Number((Number(p.cost) || 0).toFixed(2)),
+        entry_fair: p.fair_at_entry != null ? p.fair_at_entry : 0.5,
+        edge: p.edge_at_entry != null ? p.edge_at_entry : null,
+        opened: p.opened || null,
+        close_time: p.close_time || null,
+      })),
       acct: {
         cash: cash == null ? null : Number(cash),
         stale: cash == null,

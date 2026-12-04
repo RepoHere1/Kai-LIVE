@@ -12,8 +12,15 @@ $port = 8788
 # an unanchored ledger places nothing). The market cache already serves one entry per series,
 # so 40 tps x 0.25 = 10 req/s is still more than the engine consumes. This is about keeping
 # the SIGNED endpoints reachable, not about slowing trading down.
-$env:KAI_KALSHI_TPS = '40'
-$env:KAI_KALSHI_BUCKET = '200'
+# FAIR SHARE OF A MEASURED BUDGET (2026-12-04). The account refills ~17.6 read tokens/s
+# (proved by this key's own 429 headers: x-ratelimit-cost=50, x-ratelimit-reset=2.84), and
+# BOTH books draw on it. DRY was pacing at 15 t/s and LIVE's /portfolio/balance read came
+# back HTTP 429 with the cash twelve minutes stale - the paper book was starving the book
+# that spends real money. 32 x 0.25 = 8 t/s here and 8 t/s for DRY = 16 of ~17.6, so LIVE
+# always has room to read its own balance. BUCKET 240 keeps the cap at 60 tokens, which is
+# one whole 50-token ladder read - a smaller bucket can never issue one at all.
+$env:KAI_KALSHI_TPS = '32'
+$env:KAI_KALSHI_BUCKET = '240'
 
 # Kill any existing node on this port
 # ONLY THE LISTENER (2026-11-30). The filter used to be `Select-String ":$port "`, which matches EVERY

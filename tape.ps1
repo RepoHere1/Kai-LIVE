@@ -17,6 +17,11 @@ Write-Host "==== KAI TAPE - LIVE book (trades & shadows live + hourly status, Ct
 
 $knownClosed = @{}   # trade id -> $true
 $knownOpen = @{}     # position id -> $true
+# ORANGE BOOKKEEPING (2026-12-04). A SEPARATE map from $knownOpen on purpose: $knownOpen is
+# book-scoped (the ALL NO block, used by CLOSE to retire its own opens), while this one is
+# account-scoped and remembers every real open already announced. Keeping them apart means a
+# lane open and a book open can never shadow each other's ENTER line.
+$knownOpenPos = @{}  # real open position id -> $true (every strategy)
 $knownRT = @{}       # lane trade composite key -> $true (recent-trades feed)
 $lastAcct = $null    # real Kalshi account cash (catches DIRECT trades/deposits)
 $lastLanePnl = $null # lane book aggregate pnl (from /api/recent-trades total_pnl)
@@ -194,10 +199,18 @@ function PnlTxt($v) {
 # this; the palette is the defect.
 #
 # The Windows console CAN do 24-bit colour once virtual-terminal processing is on, so
-# this enables VT and emits #FFA500 - full-luminance orange. Luminance is the axis that
-# survives this panel; a darker orange (#FF6600 = 255,102,0) picks up green leakage and
-# slides to brown, which is the same finding already recorded in the LIVE dashboard
-# colour notes. Falls back to Yellow if the console refuses VT.
+# this enables VT and emits the OPERATOR PICK: #FF7200 = (255,114,0), "bright orange, not
+# brown". A darker orange (#FF6600 = 255,102,0) picks up green leakage on this warm panel
+# and slides to brown, which is the same finding recorded in the LIVE dashboard colour
+# notes. Falls back to a REMAPPED PALETTE ENTRY if the console refuses VT (see below).
+#
+# EXCLUSIVITY (2026-12-04, operator): "that colour of line in live will be exclusive to
+# when live kalshi account has a new opening". Orange means ONE thing on this tape - a new
+# REAL-MONEY open - so the colour must not leak into any other line. That is why the
+# palette slot this file remaps is DarkBlue (index 1), which NO other line on the tape
+# uses; the previous version remapped Yellow (index 14), and the DETECTIVE hourly line
+# prints in 'Yellow', so that line was quietly rendering orange too. Orange is now a
+# reserved colour, not a reused one.
 $script:VT_ON = $false
 try {
   if (-not ('KaiVT.Native' -as [type])) {
@@ -220,11 +233,11 @@ public static extern bool SetConsoleMode(System.IntPtr hConsoleHandle, uint dwMo
 
 # PALETTE FALLBACK - VT-INDEPENDENT, AND THIS IS THE PART THAT MAKES IT CERTAIN.
 # If VT is refused (an old conhost, a redirected handle, ISE, some terminal hosts) the
-# only colour mechanism left is the 16-entry console palette - so we REDEFINE its
-# "Yellow" entry (index 14) to #FFA500. SetConsoleScreenBufferInfoEx exists on every
-# Windows console, so the fallback is genuine orange rather than olive. That is the
-# actual monitor defect: the tape was asking the palette for a colour the palette does
-# not contain, and this gives the palette that colour.
+# only colour mechanism left is the 16-entry console palette - so we REDEFINE a slot to
+# #FF7200. The slot is DarkBlue (index 1) and NOT Yellow (index 14): Yellow is a colour
+# the rest of the tape actually uses (the DETECTIVE hourly line), and remapping it made
+# that line orange as well, which broke the operator's exclusivity law. No line on this
+# tape prints in DarkBlue, so remapping it costs nothing and orange stays unique.
 $script:PALETTE_ORANGE = $false
 try {
   if (-not ('KaiVT.Pal' -as [type])) {
@@ -250,19 +263,24 @@ public struct INFOEX {
   $bi.ColorTable = New-Object 'uint32[]' 16
   $bi.cbSize = [uint32][System.Runtime.InteropServices.Marshal]::SizeOf($bi)
   if ([KaiVT.Pal]::GetConsoleScreenBufferInfoEx($hPal, [ref]$bi)) {
-    $bi.ColorTable[14] = 0x0072FF          # #FF7200 as 0x00BBGGRR (operator pick B)
+    $bi.ColorTable[1] = 0x0072FF            # #FF7200 as 0x00BBGGRR - remaps the DarkBlue
+                                            # slot (index 1), which no line on this tape uses,
+                                            # so the orange stays exclusive to new live opens
     if ([KaiVT.Pal]::SetConsoleScreenBufferInfoEx($hPal, [ref]$bi)) { $script:PALETTE_ORANGE = $true }
   }
 } catch { $script:PALETTE_ORANGE = $false }
-$script:ORANGE = ([char]27) + '[38;2;255;114;0m'      # #FF7200 - OPERATOR PICK B (255,114,0)
+$script:ORANGE = ([char]27) + '[38;2;255;114;0m'      # #FF7200 - OPERATOR PICK (255,114,0)
 $script:COLOR_RESET = ([char]27) + '[0m'
 function LineOrange([string]$text) {
   $stamp = "[{0}][{1}] " -f (Get-Date -Format 'HH:mm:ss'), $Cfg.Tag
-  # Path 1: true 24-bit colour (VT on). Path 2: the palette entry was redefined to
-  # #FFA500, so "Yellow" IS orange. Path 3: neither worked - still print, in Yellow,
-  # rather than lose the line.
+  # Path 1: true 24-bit colour (VT on) - exact #FF7200 on any modern terminal.
+  # Path 2: no VT, so the palette slot DarkBlue (index 1) was redefined to #FF7200 above
+  #         and printing "DarkBlue" IS orange. Deliberately NOT Yellow: Yellow belongs to
+  #         other lines (DETECTIVE), and borrowing it broke orange's exclusivity.
+  # Path 3: the palette call itself failed - still print the line rather than lose a real
+  #         live open from the tape; a mis-coloured open is better than a missing one.
   if ($script:VT_ON) { Write-Host ($stamp + $script:ORANGE + $text + $script:COLOR_RESET) }
-  else { Write-Host ($stamp + $text) -ForegroundColor Yellow }
+  else { Write-Host ($stamp + $text) -ForegroundColor DarkBlue }
 }
 
 # Seed known state so the tape doesn't replay history on startup.
@@ -270,6 +288,16 @@ $seed = Snap
 if ($seed) {
   foreach ($t in @($seed.book.closed_rows)) { $knownClosed[$t.id] = $true }
   foreach ($p in @($seed.book.open_rows)) { $knownOpen[$p.id] = $true }
+  # ALREADY-OPEN POSITIONS ARE NOT NEWS. Seed the orange map from whatever the account is
+  # holding at tape start, so the tape prints only opens that happen WHILE IT IS WATCHING -
+  # otherwise every restart would re-announce the whole book in orange and the colour would
+  # stop meaning "new live opening".
+  $seedOpens = @()
+  if ($seed.opens) { $seedOpens = @($seed.opens) } elseif ($seed.book.open_rows) { $seedOpens = @($seed.book.open_rows) }
+  foreach ($p in $seedOpens) {
+    $okey = if ($p.id) { [string]$p.id } else { "$($p.market_id)|$($p.side)|$($p.entry_price)" }
+    $knownOpenPos[$okey] = $true
+  }
   if ($seed.book.book -and $null -ne $seed.book.book.balance) {
     $lastBal = [double]$seed.book.book.balance
     $balKnown = $true
@@ -291,11 +319,26 @@ while ($true) {
     # THE UNION, EVERY PASS (2026-12-01, ported from the DRY book): one ledger,
     # published by the server, read by the tape and the page alike.
     if ($snap.union) { $lastUnion = $snap.union }
-    foreach ($p in @($nb.open_rows)) {
-      if (-not $knownOpen[$p.id]) {
-        $knownOpen[$p.id] = $true
-        LineOrange (("ENTER {0} {1} in={2} qty={3} fair={4} edge={5}  {6}  {7}" -f $p.market_id, $p.side, $p.entry_price, $p.quantity, $p.entry_fair, [Math]::Round([double]$p.edge, 4), (OutcomeTxt $p), (StakeTxt $p)))
+    # ORANGE MEANS ONE THING: A NEW REAL-MONEY OPEN (operator, 2026-12-04). The feed is
+    # `snap.opens` - every open position the LIVE account actually holds, all strategies -
+    # with a fallback to the old `book.open_rows` (ALL NO only) for an older server. The
+    # key is the position id, so a position prints exactly once, whether it was opened by a
+    # lane, by the ALL NO book, or by the certainty scanner.
+    $openFeed = @()
+    if ($snap.opens) { $openFeed = @($snap.opens) }
+    elseif ($nb -and $nb.open_rows) { $openFeed = @($nb.open_rows) }
+    foreach ($p in $openFeed) {
+      $okey = if ($p.id) { [string]$p.id } else { "$($p.market_id)|$($p.side)|$($p.entry_price)" }
+      if (-not $knownOpenPos.ContainsKey($okey)) {
+        $knownOpenPos[$okey] = $true
+        $st = if ($p.strategy) { ('[{0}] ' -f $p.strategy) } else { '' }
+        LineOrange (("ENTER {0}{1} {2} in={3} qty={4} fair={5} edge={6}  {7}  {8}" -f $st, $p.market_id, $p.side, $p.entry_price, $p.quantity, $p.entry_fair, [Math]::Round([double]$(if ($null -ne $p.edge) { $p.edge } else { 0 }), 4), (OutcomeTxt $p), (StakeTxt $p)))
       }
+    }
+    # The ALL NO book's own open list still drives CLOSE bookkeeping below; keep it seeded
+    # so a close can retire the matching open without re-printing an ENTER in another colour.
+    foreach ($p in @($nb.open_rows)) {
+      if ($p.id) { $knownOpen[$p.id] = $true }
     }
     foreach ($t in @($nb.closed_rows)) {
       if (-not $knownClosed[$t.id]) {
