@@ -131,7 +131,8 @@
     "taker_min_edge": 0.001,
     "whales": {
       "enabled": false
-    }
+    },
+    "tiny_max_pct": 0.12
   },
   "trading_hours": {
     "_comment": "2026-11-15 ported from Mirror (docs only - the law lives in state.runtime.trading_hours): h8/h9 hole (h9 0 pct wr minus 15.25 n=20, h8 33 pct minus 4.87 n=21), 21/23 toxic. Good: 13,15,16,20.",

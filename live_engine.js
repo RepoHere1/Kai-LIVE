@@ -895,6 +895,28 @@ function pendingExposure() {
         effective_clip: effectiveClip(), final_qty: qty,
       });
     }
+    // TINY-ACCOUNT MINIMUM (2026-12-03, operator: "adjust live to trade with the tiny
+    // amount"). qty = floor(budget / px) returns ZERO for any contract priced above the
+    // per-trade budget, and the exchange minimum is ONE contract. On the $9.94 live book
+    // with a 5% stake ($0.50) that made every price above ~50c unbuyable BY ARITHMETIC -
+    // the certainty lane (0.85-0.95 entries) could never trade at all, no matter what its
+    // signal said. That is not risk discipline, it is a rounding artefact.
+    // Rule: take exactly ONE contract when the cash can cover it AND the notional stays
+    // inside runtime.tiny_max_pct of equity (default 12%). The exception is bounded, it is
+    // logged like every other sizing decision, and it stops mattering once the account is
+    // large enough for floor(budget/px) to reach 1 on its own.
+    if (!(qty >= 1) && px > 0) {
+      const eq = Math.max(0.01, Number(uc.cash) || 0);
+      const tinyPct = Number((st().runtime && st().runtime.tiny_max_pct) || 0.12);
+      if (px <= usable && px <= eq * tinyPct) {
+        qty = 1;
+        log('live_min_one_contract', {
+          lane: lane && lane.name, ticker: q.ticker, side, price_px: px,
+          equity: Number(eq.toFixed(2)), pct_of_equity: Number((px / eq).toFixed(3)),
+          tiny_max_pct: tinyPct, budget: Number(budget.toFixed(4)),
+        });
+      }
+    }
     if (!(qty >= 1)) {
       ls.skips++; ls.last_skip = 'insufficient live cash for shard ' + target + ' ($' + usable.toFixed(2) + ' usable, 1 contract = $' + px.toFixed(2) + ')';
       return null;
