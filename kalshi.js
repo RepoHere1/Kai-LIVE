@@ -215,6 +215,28 @@ const RATE_BREAKER = {
 // Request signing: RSA-PSS (SHA-256) over timestamp + METHOD + path, where the path
 // EXCLUDES the query string. Verified live: GET /portfolio/balance returns 200 with the
 // query stripped from the signed path, and 401 INCORRECT_API_KEY_SIGNATURE when it was included.
+// SIGNED-CALL SERIALISER: one signed request per ~1.1s (the account's signed bucket is 10
+// tokens, cost 10, reset 1s - measured from the live headers). Everything signed queues here,
+// so balance / positions / orders never collide inside one refill window.
+let signedBusy = Promise.resolve();
+let signedLastAt = 0;
+function signedSlot() {
+  // 2600ms, not 1100ms. Measured: a /portfolio/balance costs 10 tokens against a 10-token
+  // bucket, and after a neighbouring signed call the bucket reads remaining:3 - i.e. it had
+  // not refilled even ~1s later. A read that needs the WHOLE bucket must give it time to be
+  // whole again, so signed calls are spaced 2.6s apart. Nothing here is latency-critical:
+  // the balance anchors once and is then maintained from booked money events.
+  const GAP = 2600;
+  const run = async () => {
+    const wait = GAP - (Date.now() - signedLastAt);
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
+    signedLastAt = Date.now();
+  };
+  const next = signedBusy.then(run, run);
+  signedBusy = next.catch(() => { });
+  return next;
+}
+
 async function raw(acctName, method, route, opts) {
   opts = opts || {};
   const acct = accounts[acctName];
@@ -222,6 +244,16 @@ async function raw(acctName, method, route, opts) {
     // Public market-data reads need no credentials; only signed routes do.
     const isPublicRoute = method === 'GET' && /^(\/markets|\/series|\/events|\/calendar|\/exchange|\/tags)/.test(route);
     if (!isPublicRoute && (!acct.keyId || !acct.pem)) throw new Error('no credentials for ' + acctName);
+  // SIGNED-READ SERIALISER (2026-12-03). Measured directly against the account:
+  //     x-ratelimit-limit: 10   x-ratelimit-cost: 10   x-ratelimit-reset: 1s
+  // A single /portfolio/balance read costs the ENTIRE 10-token signed bucket, which refills
+  // once a second. So the account can sustain exactly ONE signed call per second, and any
+  // collision (balance + positions + an order in the same second) is an instant 429 - which is
+  // what had the book fail-closed on unknown cash for hours while the key itself was perfectly
+  // healthy (a hand-made signed probe returned 200 with the real balance).
+  // This gate spaces signed calls 1.1s apart. It costs nothing when the book is quiet and it
+  // is the difference between "cash unknown" and "cash known" when it is busy.
+  if (!isPublicRoute) await signedSlot();
   const query = Object.assign({}, opts.query || {});
   const qs = Object.keys(query).length ? '?' + new URLSearchParams(query).toString() : '';
   const url = acct.base + route + qs;
