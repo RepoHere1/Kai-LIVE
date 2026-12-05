@@ -2109,7 +2109,35 @@ async function engineTick() {
       ? Math.max(0, Number(state.runtime.yes_min_edge) || 0)
       : 0;
     const minEdge = Math.max(Number(lc.min_edge ?? state.runtime.min_edge) || 0, yesFloor);
-    if (result.edge < minEdge) { ls.skips++; ls.last_skip = 'no edge (' + result.edge.toFixed(4) + ' < ' + minEdge + ')'; continue; }
+    // CALIBRATION SHRINK + THE VACCINE, ON REAL MONEY (2026-12-05). Until now this book judged an
+    // entry on the brain's RAW claim: `result.edge >= minEdge`, nothing else. The paper book has
+    // run two extra gates for weeks and the difference is measurable in the same price band:
+    //   LIVE 0.35-0.50 band: n=26, -$5.16, 23% win rate   (last 5h)
+    //   DRY  0.35-0.50 band: n=25, +$231, 60% win rate    (same window)
+    // Cause: the brain overstates fair by 10-17pp above 0.50 (measured over 3,187 DRY trades), so
+    // an unshrunk claim manufactures edge out of model error. DRY discounts the claim by
+    // runtime.fair_shrink and then asks the calibration ledger whether the BUCKET has ever
+    // honoured that claim. Real money now does the same, in the same order.
+    const _shrink = Number((state.runtime && state.runtime.fair_shrink) || 0);
+    const fairLane = result.fair != null ? Number(result.fair) : Number(price);
+    const fairForGate = _shrink > 0 ? Math.max(0.01, fairLane - _shrink) : fairLane;
+    const edgeForGate = Number((fairForGate - Number(price)).toFixed(4));
+    if (edgeForGate < minEdge) {
+      ls.skips++;
+      ls.last_skip = 'no edge after shrink (' + edgeForGate.toFixed(4) + ' < ' + minEdge +
+        ( _shrink > 0 ? '; raw ' + Number(result.edge).toFixed(4) + ' - shrink ' + _shrink : '') + ')';
+      continue;
+    }
+    const calLive = CALIB.gate({
+      ticker: q.ticker, side, strategy: lane.name,
+      claimed: fairForGate, price: Number(price), minEdge,
+    });
+    if (!calLive || calLive.ok !== true) {
+      ls.skips++;
+      ls.last_skip = 'calib gate: ' + ((calLive && calLive.reason) || 'refused');
+      try { CALIB.shadowOpen({ ticker: q.ticker, side, strategy: lane.name, claimed: fairForGate, price: Number(price), gate: calLive }); } catch (e) { }
+      continue;
+    }
     
     // Lane-specific confidence threshold (DRY: looser for analysis)
     // LEARN GATE (2026-12-03): the adaptive layer's verdict on this lane+side+price-band cell.
@@ -2166,7 +2194,17 @@ async function engineTick() {
     if (kellyFraction < (state.runtime.min_kelly || 0.01)) { ls.skips++; ls.last_skip = 'kelly too small'; continue; }
 
     const lastEntry = ls.last_entry_at ? Date.now() - ls.last_entry_at : Infinity;
-    const cooldownSec = lc.entry_cooldown_sec ?? state.runtime.entry_cooldown_sec ?? 60;
+    // COOLDOWN: RUNTIME IS A CEILING, NOT A FALLBACK (2026-12-05). This read
+    // `lc.entry_cooldown_sec ?? runtime`, and state.json's lane_configs set 90s on all eight
+    // lanes - so lowering runtime.entry_cooldown_sec from 8 to 5 changed NOTHING (the lanes kept
+    // reporting 'cooldown 44s'). The winning $10->$19 run was many SMALL cheap entries; 90s per
+    // lane caps the book at ~8 entries per lane per 12 minutes no matter how good the signal is.
+    // Runtime now acts as an upper bound the lane table cannot exceed, so one config number
+    // controls frequency. Setting runtime.entry_cooldown_sec high restores the old behaviour.
+    const _rtCd = Number(state.runtime && state.runtime.entry_cooldown_sec);
+    const cooldownSec = (Number.isFinite(_rtCd) && _rtCd > 0)
+      ? Math.min(_rtCd, Number(lc.entry_cooldown_sec ?? _rtCd))
+      : (lc.entry_cooldown_sec ?? 60);
     const cooldown = Number(cooldownSec) * 1000;
     if (lastEntry < cooldown) { ls.skips++; ls.last_skip = 'cooldown ' + Math.ceil((cooldown - lastEntry) / 1000) + 's'; continue; }
 
