@@ -55,5 +55,32 @@
       },
       "delta_vs_baseline": 0
     }
+  },
+  {
+    "id": "allno-rearm",
+    "opened_at": "2026-12-05T03:39:25.724Z",
+    "registered_at": "2026-12-05T03:39:25.756Z",
+    "scope": "all_no_markets",
+    "hypothesis": "all_no entries priced >=0.50 and held to expiry under the EXIT LAW beat break-even on post-law fills; the 0.50-0.70 band is where 98 of its 186 historical trades sat but every one of those was closed by a stop or take-profit, so its post-law expectancy is unmeasured",
+    "expect": "up",
+    "knobs": {
+      "max_no_price": "0.70",
+      "max_yes_price": "0.70",
+      "entry_floor": "0.50"
+    },
+    "before": {
+      "max_no_price": "0.49",
+      "max_yes_price": "0.49",
+      "entry_floor": "0.50 -> floor 0.50 > cap 0.49 = zero eligible candidates since 2026-11-03"
+    },
+    "note": "baseline is 186 PRE-LAW trades (174 closed by stop/take/trail, paths the EXIT LAW now deletes) - history, not a control. Judge only on trades settled after the re-arm.",
+    "baseline": {
+      "n": 186,
+      "cpt": -0.04063139705878416,
+      "wr": 33.87096774193548,
+      "t": -1.813062902093648
+    },
+    "status": "open",
+    "evals": []
   }
 ]

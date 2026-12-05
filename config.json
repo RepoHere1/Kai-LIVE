@@ -11,8 +11,8 @@
     "max_order_dollars": 1,
     "all_no": {
       "min_entry_price": 0.15,
-      "max_no_price": 0.49,
-      "max_yes_price": 0.49,
+      "max_no_price": 0.7,
+      "max_yes_price": 0.7,
       "min_fair": 0.62,
       "max_fair": 0.75,
       "min_edge": 0.05,
@@ -28,7 +28,8 @@
       "min_tau_sec": 40,
       "max_tau_sec": 2100,
       "max_hold_pct": 0.85,
-      "allow_yes": true
+      "allow_yes": true,
+      "entry_floor": 0.5
     },
     "certainty": {
       "_comment": "HIGH WIN RATE LANE (relaxed for lab testing). C0 2026-11-16: min_z 3->2.5 and max_concurrent 10->12 - settled 95.45% wr (21/22, calib gap 1.5c) deserves more sample rate; feed-age gate 2000ms kept.",

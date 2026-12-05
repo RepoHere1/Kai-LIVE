@@ -65,6 +65,17 @@ separates them is inputs, timing or noise — **not the model and not the gates.
    EXIT LAW has since deleted, so the figure measures code that no longer runs.
    To re-arm it, the operator consciously raises the caps to >= the 0.50 floor (pre-register the
    hypothesis first, per law 5) — never by lowering the floor.
+   **RE-ARMED 2026-12-04 under pre-registration `allno-rearm`** (`node gateadj_run.js report`).
+   There were TWO fences, and the second was arithmetic, not policy:
+   (a) the caps (0.49) sat below the floor (0.50) — now both caps are 0.70;
+   (b) `q2 = floor($0.50 budget / price)` is ZERO for any price above 50c, so lifting the caps
+       alone re-armed the lane ON PAPER ONLY (`too_small=2` on the first scan). The row generator
+       now emits the same ONE contract the engine's TINY-ACCOUNT MINIMUM would take.
+   What remains is selectivity, not a fence: the lane scans ~1,200 markets and refuses almost all
+   of them at `tau` (only 30s-1h contracts), `fair_bounds` (0.10-0.90) and the evidence band
+   `min_fair 0.62 / max_fair 0.75` (fair .80+ won 50%, .55-.60 won 0/8, .62-.75 won 72.5%). Every
+   refusal is now counted and published at `/api/no-lanes` → `scan`, so "no candidates" is a
+   funnel you can read instead of a mystery. Judge it ONLY on trades settled after the re-arm.
 
 ## Current gate state — released on operator instruction, UNPROVEN
 

@@ -84,13 +84,20 @@ async function cmdOpen() {
   // computed from the trades settled BEFORE that instant, so a same-day backfill is still
   // an honest before/after and not a retro-fit to the data it will be judged on.
   const at = arg('at', nowIso());
-  const all = inScope(await allTrades());
+  // SCOPE (2026-12-04): EXCLUDE_DEFAULT drops all_no_markets from the book-wide stats, which
+  // is right for a book experiment but makes a LANE experiment unmeasurable - the baseline
+  // would be the lanes and the eval would never see the lane under test. --scope <strategy>
+  // inverts that: the experiment is judged on that strategy ONLY.
+  const scope = arg('scope', '');
+  const allTradesRows = await allTrades();
+  const all = scope ? allTradesRows.filter(t => String(t.strategy || '') === scope) : inScope(allTradesRows);
   const baseRows = since(all, at).length ? all.filter(t => norm(t.created_at) <= at) : all;
   const base = G.stats(baseRows);
   const rec = {
     id,
     opened_at: at,
     registered_at: nowIso(),
+    scope: scope || null,
     hypothesis: arg('hypothesis', '(none given - this is not a pre-registration)'),
     expect: arg('expect', 'up'),
     knobs: kv(arg('knobs', '')),
@@ -103,6 +110,7 @@ async function cmdOpen() {
   experiments.push(rec);
   writeJson(F.exp, experiments);
   console.log('PRE-REGISTERED ' + id + (at !== rec.registered_at ? '  (backdated to ' + at + ')' : ''));
+  console.log('  scope      : ' + (rec.scope || '(whole book, EXCLUDE_DEFAULT honoured)'));
   console.log('  hypothesis : ' + rec.hypothesis);
   console.log('  expect     : ' + rec.expect);
   console.log('  knobs      : ' + JSON.stringify(rec.knobs));
@@ -140,12 +148,18 @@ async function evalOne(rec, rows) {
 
 async function cmdEval() {
   ensure();
-  const rows = inScope(await allTrades());
+  // Rows stay UNFILTERED here so a scoped (lane) experiment can see its own strategy -
+  // EXCLUDE_DEFAULT would otherwise hide exactly the rows the experiment is about.
+  const rowsAll = await allTrades();
+  const rows = inScope(rowsAll);
   const experiments = readJson(F.exp, []);
   const id = arg('id');
   const targets = (has('all') || !id) ? experiments.filter(e => e.status === 'open') : experiments.filter(e => e.id === id);
   if (!targets.length) { console.log('nothing to evaluate'); return; }
-  for (const rec of targets) { console.log(''); await evalOne(rec, rows); }
+  for (const rec of targets) {
+    const scoped = rec.scope ? rowsAll.filter(t => String(t.strategy || '') === rec.scope) : rows;
+    await evalOne(rec, scoped);
+  }
   writeJson(F.exp, experiments);
 }
 
@@ -159,6 +173,7 @@ function cmdReport() {
     for (const e of experiments) {
       const L = e.last_eval;
       console.log('  ' + e.id.padEnd(22) + ' ' + String(e.status).padEnd(9) +
+        (e.scope ? ('[' + e.scope + '] ').padEnd(12) : '') +
         (L ? ('n=' + String(L.n).padStart(4) + '  ' + pct(L.cpt) + ' c/ct  t=' + L.t.toFixed(2).padStart(6) + '  ' + L.verdict) : 'not yet evaluated') +
         (L && L.halves && !L.halves.agree ? '  halves DISAGREE' : ''));
     }

@@ -2860,6 +2860,18 @@ function bumpMarketEntry(market_id) {
   if (keys.length > 5000) delete m[keys[0]]; // bounded
 }
 // ---------------------------------------------------------------------------
+// WHY ZERO CANDIDATES? (2026-12-04). noBook() refuses silently - every gate is a bare
+// `return` - so "scan pass: no candidates met the NO gates" is all the lane could say, and
+// after re-arming ALL NO that is exactly the sentence we needed to explain. Each refusal now
+// increments a counter, reset every scan and published on /api/no-lanes, so the next question
+// ("which gate?") is a number instead of an archaeology exercise.
+const NO_DIAG = {
+  at: null, series: 0, markets: 0, rows: 0,
+  finalized: 0, no_strike: 0, no_spot: 0, tau: 0, fair_bounds: 0, quote_sanity: 0, pre_spread: 0,
+  safe_mode: 0, no_bid: 0, spread: 0, fair_floor: 0, fair_ceiling: 0,
+  price_cap: 0, sub_floor: 0, momentum: 0, edge: 0, too_good: 0, calib: 0, too_small: 0,
+};
+
 async function noBook() {
   // DIVERGENCE POLICY: LIVE is the product - tight gates (cluster=1, price
   // floor 0.15, HYPE retired). Mirror is the lab - looser gates on purpose to
@@ -2867,7 +2879,10 @@ async function noBook() {
   // Return available NO-side market recommendations for potential entries
   // Scans ALL Kalshi series, not just DRY/LIVE lanes - open to ANY prediction market
   const rows = [];
+  for (const k of Object.keys(NO_DIAG)) { if (typeof NO_DIAG[k] === 'number') NO_DIAG[k] = 0; }
+  NO_DIAG.at = new Date().toISOString();
   const allSeries = await getAllTradableSeries();
+  NO_DIAG.series = allSeries.length;
   
   for (const s of allSeries) {
     // 2026-11-04: same blindness as activeQuote - hourly/daily ladders need a
@@ -2875,6 +2890,7 @@ async function noBook() {
     const deepLadder = /^KX/.test(s) && !/15M$/.test(s);
     const res = await marketsForSeries(s, deepLadder ? 80 : 12); // deeper scan
     for (const q of res.markets || []) {
+      NO_DIAG.markets++;
       // Refresh the book and re-verify AT THE MOMENT OF THE DECISION, so the
       // verdict covers exactly the prices that would be traded.
       recordFact(quote_stream.apply(q));
@@ -2885,35 +2901,35 @@ async function noBook() {
       if (q.result === 'yes' || q.result === 'no') {
         try { CALIB.settleResult(q.ticker, q.result === 'yes'); } catch (e) { }
       }
-      if (q.status === 'finalized' || q.result) continue;
-      if (!q.strike || !q.close_time) continue;
+      if (q.status === 'finalized' || q.result) { NO_DIAG.finalized++; continue; }
+      if (!q.strike || !q.close_time) { NO_DIAG.no_strike++; continue; }
       
       const asset = s.startsWith('KXB') ? 'BTC-USD' : s.startsWith('KXE') ? 'ETH-USD' : s.startsWith('KXX') ? 'XRP-USD' : s.startsWith('KXH') ? 'HYPE-USD' : null;
       const sp = asset ? spot[asset] : null;
-      if (!sp || !Number.isFinite(sp.price)) continue;
+      if (!sp || !Number.isFinite(sp.price)) { NO_DIAG.no_spot++; continue; }
       
       // Compute fair value using Black-Scholes normal CDF
       const perSec = perSecondVol(asset, 900);
       const tau = Math.max(0, (new Date(q.close_time).getTime() - Date.now()) / 1000);
-      if (tau < 30 || tau > 3600) continue; // only 30s-1hr contracts
+      if (tau < 30 || tau > 3600) { NO_DIAG.tau++; continue; } // only 30s-1hr contracts
       
       let fair = 0.5;
       if (perSec && tau > 20) fair = 1 - normCdf(Math.log(sp.price / q.strike) / (perSec * Math.sqrt(tau)));
       
       // Strict fair value bounds
-      if (fair < 0.1 || fair > 0.9) continue;
+      if (fair < 0.1 || fair > 0.9) { NO_DIAG.fair_bounds++; continue; }
       
       // Use REAL market quotes - no synthetic fallbacks
       const no_bid = q.no_bid;
       const no_ask = q.no_ask;
       // 2026-11-04 OPERATOR ORDER: one-sided books are tradable. We POST at the
       // bid, so a NO entry only needs a real NO bid. Quote sanity still applies.
-      if (q.facts_ok === false) continue;   // DATA INTEGRITY: payload failed verification
-      if (!no_bid || no_bid <= 0.02 || (no_ask != null && no_ask >= 0.98)) continue;
+      if (q.facts_ok === false) { NO_DIAG.quote_sanity++; continue; }   // DATA INTEGRITY: payload failed verification
+      if (!no_bid || no_bid <= 0.02 || (no_ask != null && no_ask >= 0.98)) { NO_DIAG.quote_sanity++; continue; }
       
       // Spread only where both sides exist; a one-sided book has no spread to test.
       const spread = (no_ask != null) ? no_ask - no_bid : 0;
-      if (no_ask != null && spread > 0.06) continue; // skip wide spreads (the hard thin line)
+      if (no_ask != null && spread > 0.06) { NO_DIAG.pre_spread++; continue; } // skip wide spreads (the hard thin line)
       
       // Deep-value thesis, real basis: we ENTER at the bid (maker), so edge is
       // measured against the bid. Model prob >= min_fair and entry <= cap
@@ -2928,23 +2944,23 @@ async function noBook() {
         //   MAX_CLAIMED_EDGE  — hard ceiling; a runtime max_edge may only
         //                       LOWER it, never raise it above 0.15.
         //   MAX_MARKET_ENTRIES — lifetime entries per market, all paths.
-        if (state.safe_mode) return;   // FAIL CLOSED
+        if (state.safe_mode) { NO_DIAG.safe_mode++; return; }   // FAIL CLOSED
         const cap = side === 'YES' ? anCfg.max_yes_price : anCfg.max_no_price;
         // 2026-11-04: a one-sided book (no ask) is tradable. Only the bid is
         // needed to post; the spread test runs only when both sides exist.
-        if (bid == null) return;
+        if (bid == null) { NO_DIAG.no_bid++; return; }
         const sideSpread = askPx != null ? askPx - bid : 0;
-        if (askPx != null && sideSpread > 0.06) { return; } // per-side thin line
+        if (askPx != null && sideSpread > 0.06) { NO_DIAG.spread++; return; } // per-side thin line
         // FAT-TAIL MARGIN: HYPE's jumps crush a smooth gaussian model. Demand
         // more probability margin there (evidence: its biggest losses both ways).
         const fairFloor = asset === 'HYPE-USD' ? Math.max(anCfg.min_fair, 0.58) : anCfg.min_fair;
-        if (fairSide < fairFloor) { return; }                   // probability floor
+        if (fairSide < fairFloor) { NO_DIAG.fair_floor++; return; }                   // probability floor
         // CONFIDENCE CEILING (2026-11-03 calibration): the model's loudest claims
         // were its worst - LIVE fair .80+ won 50%, .55-.60 won 0/8, .62-.75 won 72.5%.
         // max_fair unset = 9.99 = ceiling disabled, so the lab keeps sampling this zone.
-        if (fairSide > (anCfg.max_fair != null ? anCfg.max_fair : 9.99)) { return; }
-        if (bid > cap) { return; }                              // price cap (cheap only)
-        if (bid < (anCfg.min_entry_price || 0)) { return; }     // no sub-floor lottery tickets
+        if (fairSide > (anCfg.max_fair != null ? anCfg.max_fair : 9.99)) { NO_DIAG.fair_ceiling++; return; }
+        if (bid > cap) { NO_DIAG.price_cap++; return; }                              // price cap (cheap only)
+        if (bid < (anCfg.min_entry_price || 0)) { NO_DIAG.sub_floor++; return; }     // no sub-floor lottery tickets
         // MOMENTUM CONFIRMATION: the gaussian model knows only distance from
         // strike. Winners entered while the move AWAY from the strike was
         // continuing; losers were reversals. Block entries when spot is
@@ -2953,16 +2969,16 @@ async function noBook() {
         if (pts.length >= 31 && perSec) {
           const mom = (sp.price - pts[pts.length - 31].p) / pts[pts.length - 31].p;
           const drift60 = 0.5 * perSec * Math.sqrt(60);
-          if (side === 'NO' && mom > drift60) { return; }   // spot rising toward strike
-          if (side === 'YES' && mom < -drift60) { return; } // spot falling toward strike
+          if (side === 'NO' && mom > drift60) { NO_DIAG.momentum++; return; }   // spot rising toward strike
+          if (side === 'YES' && mom < -drift60) { NO_DIAG.momentum++; return; } // spot falling toward strike
         }
         const e = fairSide - bid;                           // REAL maker edge
-        if (e < anCfg.min_edge) { return; }
+        if (e < anCfg.min_edge) { NO_DIAG.edge++; return; }
         // TOO-GOOD FILTER (CODE LAW 2026-11-04): an edge > 0.15 means the
         // MODEL is wrong, not that the market is giving money away (evidence:
         // fair 0.509 at 0.29 stopped out; every deep LIVE loss claimed 16-22c
         // "edge"). Lives in CODE — no runtime override may ever raise it.
-        if (e > MAX_CLAIMED_EDGE) { return; }
+        if (e > MAX_CLAIMED_EDGE) { NO_DIAG.too_good++; return; }
         // THE VACCINE: the claimed fair is a hypothesis, not a probability.
         // The bucket's REALIZED record (with market price as prior) is the
         // only probability REAL money trades against. Blocked candidates
@@ -2972,6 +2988,7 @@ async function noBook() {
           claimed: fairSide, price: bid, minEdge: Math.max(anCfg.min_edge, 0.05),
         });
         if (!cal.ok) {
+          NO_DIAG.calib++;
           CALIB.shadowOpen({
             ticker: q.ticker, side, strategy: 'all_no_markets',
             claimed: fairSide, price: bid, gate: cal,
@@ -2987,8 +3004,21 @@ async function noBook() {
         // server.js has no effectiveClip() (the engine owns clip state in its
         // create() closure), so the $0.50 operator cap is applied directly.
         const qBudget = Math.min(0.50, 5 * kellyCapped);
-        const q2 = Math.floor(qBudget / Math.max(0.01, bid));
-        if (q2 < 1) return;
+        let q2 = Math.floor(qBudget / Math.max(0.01, bid));
+        // ROW SIZE MUST AGREE WITH THE ENGINE (2026-12-04). qBudget is $0.50, so
+        // floor(0.50 / bid) is ZERO for every price above 50c - arithmetically, not by policy.
+        // That was invisible while the lane's ceiling was 0.49; lifting the ceiling to 0.70
+        // without this line re-armed the lane ON PAPER ONLY (measured: too_small=2 on the first
+        // scan). The engine already knows the answer: live_engine's TINY-ACCOUNT MINIMUM takes
+        // exactly ONE contract when the notional fits inside tiny_max_pct of equity. The row
+        // must emit that same contract, or the engine is never asked.
+        if (q2 < 1 && bid > 0) {
+          const eq = (LO.usableCash && (LO.usableCash() || {}).cash) || LO.cash() || 0;
+          const tinyPct = Number((state.runtime && state.runtime.tiny_max_pct) || 0.12);
+          if (eq > 0 && bid <= eq * tinyPct) q2 = 1;
+        }
+        if (q2 < 1) { NO_DIAG.too_small++; return; }
+        NO_DIAG.rows++;
         rows.push({
           id: q.ticker,
           market: q.title,
@@ -3728,7 +3758,7 @@ if (p === '/api/calibration') {
     broadcast('config', 'no_lanes ' + state.no_lanes_enabled);
     return json(res, { no_lanes_enabled: state.no_lanes_enabled });
   }
-  if (p === '/api/no-lanes') return json(res, { no_lanes_enabled: !!state.no_lanes_enabled });
+  if (p === '/api/no-lanes') return json(res, { no_lanes_enabled: !!state.no_lanes_enabled, scan: NO_DIAG });
   if (p === '/api/no-lanes/book') {
     // Return ALL NO book: positions, trades, and tallies + real account cash so
     // the tape/dashboards see EXTERNAL moves (direct Kalshi trades, deposits).
