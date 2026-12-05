@@ -1264,7 +1264,15 @@ function writeStateAtomic() {
   // next boot then silently reverted to defaults.
   let payload = null;
   try { payload = safeStringify(state); } catch (e) { noteStateWriteError('stringify', e); return false; }
-  const tmp = STATE_TMP_FILE + '.' + process.pid;
+  // DISTINCT TEMP NAME (2026-12-04). The debounced hot path writes through
+  // writeStateAsync() and the shutdown flush writes through THIS function, and both used
+  // STATE_TMP_FILE + '.' + process.pid - the SAME file, for the same pid. When a debounced
+  // save was in flight at shutdown, the two payloads went through one temp path and the
+  // rename landed a file that was two different generations spliced mid-document (measured
+  // on the mirror: state.json unparseable at byte 2,621,460, common prefix 1,684,834,
+  // length delta 3,490, and NOT ONE error logged by either writer). The sync flush now owns
+  // its own temp name. This book shares the code, so it shares the fix.
+  const tmp = STATE_TMP_FILE + '.' + process.pid + '.sync';
   try {
     const fd = fs.openSync(tmp, 'w');
     try { fs.writeSync(fd, payload); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }

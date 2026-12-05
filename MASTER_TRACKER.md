@@ -542,6 +542,27 @@ cannot anchor to a real balance.** It is holding one real position
 still knows it owns it: `/api/tape-snapshot` → `opens` returns that position with its lane tag. All
 ten lanes report `running:true`; they simply have nothing to spend.
 
+---
+
+## 2026-12-04 (later that night) — state.json COULD BE SPLICED BY ITS OWN GRACEFUL SHUTDOWN
+
+Same code as the mirror, so same wound, so same fix. Both writers of `state.json` used
+`state.json.tmp.<pid>`; at `/api/shutdown` the synchronous flush and an in-flight debounced
+`writeStateAsync()` collided on that one path and the rename landed two generations of the state
+interleaved mid-file. **The mirror caught it** (unparseable at byte 2,621,460, common prefix
+1,684,834, length delta +3,490, zero errors logged by either writer); this book's file validated
+clean, but only because its two saves did not happen to overlap.
+
+Fix: the sync flush writes `state.json.tmp.<pid>.sync`. `node --check` clean, and both books were
+subjected to repeated graceful stops afterwards with `state.json` re-parsed after each one.
+
+**For THIS book it is worse than an inconvenience:** `state.json` is the only record of what the
+account holds. A spliced file means the next boot cannot read positions, and the book would size new
+orders while the exchange still holds the old ones — the exact failure §1/§0 forbids. After any
+restart of the real-money book, re-parse `state.json` and compare `/api/tape-snapshot` → `opens`
+against the exchange before trusting it.
+
+
 **To make this book trade again, one of two things, in this order of preference:**
 1. recover `kalshi_prod_key_2.pem` from the old PC and place it at `C:\Keys\kalshi_prod_key_2.pem`;
 2. or rotate the Kalshi API key (`dc817127…`), write the new PEM to that path, and re-anchor with
