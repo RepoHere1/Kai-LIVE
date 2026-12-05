@@ -76,6 +76,20 @@ separates them is inputs, timing or noise — **not the model and not the gates.
    `min_fair 0.62 / max_fair 0.75` (fair .80+ won 50%, .55-.60 won 0/8, .62-.75 won 72.5%). Every
    refusal is now counted and published at `/api/no-lanes` → `scan`, so "no candidates" is a
    funnel you can read instead of a mystery. Judge it ONLY on trades settled after the re-arm.
+9. **SOMEONE ELSE IS USING THIS ACCOUNT'S KEY (2026-12-05, unresolved - check this first).**
+   With the LIVE server fully STOPPED and nothing on this machine touching Kalshi, key
+   `dc817127...` still read `429, remaining=6, reset=0.4s` - a 10-token bucket that refills in
+   0.4s cannot be at 6 after 90 idle seconds unless something remote is spending it. Our own
+   process used only **0.7 signed calls/min** in the same period, so it was never us. The operator
+   also received WIN notifications for trades this book has no record of, which is consistent with
+   a second live instance trading the same account from another machine.
+   Consequence: every 429, every cashless fail-closed stretch and every "balance stale" mystery on
+   this book traces back to a budget we do not control. **Rotate `KALSHI_API_KEY_ID` before
+   anything else** and move LIVE onto one of the spare keys (`KALSHI_KEY3/4/5`, Ed25519, already in
+   `D:\master.env`, signing support added to `kalshi.js` on 2026-12-05). `accounts.live_reads` is
+   wired and gated behind `USE_READ_KEY` in `kalshi.js`.
+   Diagnostics: `GET /api/ops/signed?window_ms=600000` lists every signed call with its route and
+   slot wait - our own usage is measured there, so it can always be compared against the 429s.
 
 ## Current gate state — released on operator instruction, UNPROVEN
 
