@@ -448,7 +448,14 @@ while ($true) {
     $script:snapFail = [int]$script:snapFail + 1
     if ($script:snapFail -ge 2) {
       if (Test-PortRefused $Cfg.Port) {
-        Line 'Magenta' 'SERVER DOWN (port refused) - watchdog should restore within 60s'
+        # PARKED vs DOWN (2026-12-04). This line used to promise a watchdog restore even when the
+        # book had been deliberately parked and the supervisor disabled, so the operator watched a
+        # promise that was never going to be kept. The nap marker is written by C:\kai-rename\park.ps1.
+        if (Test-Path (Join-Path $PSScriptRoot 'ops\WATCHDOG_NAP')) {
+          Line 'DarkGray' 'SERVER PARKED (port refused, on purpose) - watchdog is asleep; C:\kai-rename\unpark.ps1 to wake it'
+        } else {
+          Line 'Magenta' 'SERVER DOWN (port refused) - watchdog should restore within 60s'
+        }
       } elseif ($script:lastHttpErr -match '429') {
         Line 'DarkYellow' 'CLIENT THROTTLED (HTTP 429) - the SERVER is up; this poll was rate-limited'
       } else {
