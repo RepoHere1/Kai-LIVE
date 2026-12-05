@@ -511,6 +511,46 @@ The permanent fix (both repos, every point verified by test):
   * crash.log: every line now carries its PID, the exit handler records the
     STACK that ended the process, and the witness is registered at the very top
     of the module so an early boot failure cannot escape unrecorded.
+
+---
+
+## 2026-12-04 — THIS BOOK WOKE UP FAIL-CLOSED ON THE NEW PC, AND THAT IS THE CORRECT ANSWER
+
+New machine (`darri`). Repo at **`C:\Users\darri\GitRepos\Kai-LIVE`**, `main` @ `e11c763`.
+Node **v26.14.0**, `git` freshly installed (2.56.1), `npm install` OK (`sqlite3@6.0.1` napi prebuild).
+
+**What came across:** `state.json` (386 closed, **1 open**), `trading.db` (384 trades,
+`integrity_check ok`), and credentials via `KAI_MASTER_ENV=C:\Keys\master.env` — because this box
+has **no `D:` drive** (`D:` is a card-reader slot; `subst` refuses the letter), and `kalshi.js`
+defaults to `D:\master.env`.
+
+**What did NOT come across: the live RSA private key.** `master.env` holds `KALSHI_API_KEY_ID`
+(`dc817127…`) plus `KALSHI_PRIVATE_KEY_PATH`, and that path pointed at
+`C:\Users\Device\kalshi_prod_key_2.pem` on the old machine. That file is not on the stick. The stick's
+only private key is the ed25519 **paper** key, and a scan of every history file on it found no other
+parseable key. So on boot:
+
+```
+(Invoke-RestMethod http://127.0.0.1:8788/api/health).ok             -> True
+(Invoke-RestMethod http://127.0.0.1:8788/api/health).live_balance   -> ''      (blank)
+(Invoke-RestMethod http://127.0.0.1:8788/api/health).balance_error  -> 'no credentials for live'
+```
+
+**That is the fail-closed state working exactly as designed — the book will not size an order it
+cannot anchor to a real balance.** It is holding one real position
+(`KXETHD-26DEC0517-T1499.99`, NO ×1 @0.49, lane `eth_1h_updown`, closes 2026-12-05T22:00Z) and it
+still knows it owns it: `/api/tape-snapshot` → `opens` returns that position with its lane tag. All
+ten lanes report `running:true`; they simply have nothing to spend.
+
+**To make this book trade again, one of two things, in this order of preference:**
+1. recover `kalshi_prod_key_2.pem` from the old PC and place it at `C:\Keys\kalshi_prod_key_2.pem`;
+2. or rotate the Kalshi API key (`dc817127…`), write the new PEM to that path, and re-anchor with
+   `POST /api/ops/sync-cash {force:true}` — a *read*, 10 signed tokens, it cannot move money.
+
+Do not write a number into `state.json` to "help". `cash_ledger.error` says
+`no credentials for live`, retries are backed off (`next_attempt_in_ms` ~5 min, 1 attempt/hour), and
+the public-host rate breaker settles itself (`trips:0, open:false` after boot).
+
   * ops/watchdog.ps1 and ops/kctl.ps1 are now in git (they used to live only
     in Temp, where a cleanup would have silently removed the fix).
 
