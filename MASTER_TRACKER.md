@@ -622,6 +622,31 @@ after POST /api/ops/sync-cash {force:true}:
             live_reads 2869328b GET /portfolio/positions  200  slot 7827ms
 ```
 
+
+---
+
+## 2026-12-05 (follow-up) — THE PRICE CORRIDOR RELEASE IS NOW PROVEN BY A GREEN TEST
+
+The entry above ended with "`edge_law.test.js` fails … noted, not fixed". **Operator instruction
+2026-12-05: "released to 0.15-0.99 … do that YES."** So it is fixed, and the fix was in the TEST,
+not the law: `edge_law.js` already carried the release (`CORE = {min:0.15, max:0.99}`, every series
+lane `0.15-0.99`), and the test still asserted the old 0.50 wall — a stale test failing a correct law.
+
+The test now proves the corridor as it actually stands, and keeps every piece of the evidence that
+the release does NOT repeal:
+
+- corridor: `0.62 / 0.68 / 0.71 / 0.85 / 0.99` all pass; `0.14` and `1.00` refused; `0.49` and `0.50`
+  both pass (0.50 is no longer a special number);
+- the arithmetic survives as `breakeven`/`paysAt` — a 0.70 price still needs **72.1%** to break even,
+  which is exactly why the release is marked UNPROVEN in AWAKEN §"Current gate state";
+- per-lane DNA still binds INSIDE the corridor: `eth_updown`/`btc_1h`/`hyperliquid_1h` YES bans
+  (asserted at a high price too), `xrp_updown`'s 0.35-0.40 dead zone, `maker_harvester` 0.35-0.55,
+  `lottery` 0.70-0.80, every lane hour mask, every edge floor, and `certainty`'s qty cap of 2.
+
+`edge_law.test.js` → `edge_law: all assertions passed (v2026-12-01.2)`. Full LIVE suite: **9/9 green,
+0 failures** (it was 8/9 before). The running book needed no restart — it was already on the released
+corridor; only the proof changed.
+
 ---
 
 ## 2026-12-05 — WHAT WAS ACTUALLY BLOCKING THIS BOOK FROM TRADING, AND THE CERTAINTY ALLOCATION
