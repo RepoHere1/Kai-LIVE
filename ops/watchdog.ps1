@@ -163,7 +163,7 @@ function Format-Tape($j) {
 # was healthy, burning CPU and writing state.json - the supervisor was fighting the boot it exists
 # to protect. A server.js node process for THAT book (identified by its own heap cap) younger than
 # the grace window is STARTING: no strike, no restart. Older than the grace = really down.
-$script:STARTING_GRACE_MIN = 6
+$script:STARTING_GRACE_MIN = 12
 $script:HEAP_CAP = @{ 'mirror' = '1536'; 'live' = '1024' }
 function Test-Starting([string]$srv) {
   try {
