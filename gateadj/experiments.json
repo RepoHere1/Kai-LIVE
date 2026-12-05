@@ -82,5 +82,28 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "live-no-yes",
+    "opened_at": "2026-12-05T04:47:23.701Z",
+    "registered_at": "2026-12-05T04:47:23.732Z",
+    "scope": "all_no_markets",
+    "hypothesis": "the YES side is the clearest loss cell on real money: 34.9% wr vs 54c paid, -9.99 c/ct t=-2.24 n=86 (NO: 48.7% wr, +3.96 c/ct), so the ALL NO book should stop taking its YES twin",
+    "expect": "up",
+    "knobs": {
+      "all_no.allow_yes": "false"
+    },
+    "before": {
+      "all_no.allow_yes": "true"
+    },
+    "note": "",
+    "baseline": {
+      "n": 186,
+      "cpt": -0.04063139705878416,
+      "wr": 33.87096774193548,
+      "t": -1.813062902093648
+    },
+    "status": "open",
+    "evals": []
   }
 ]

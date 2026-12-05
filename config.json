@@ -28,7 +28,7 @@
       "min_tau_sec": 40,
       "max_tau_sec": 2100,
       "max_hold_pct": 0.85,
-      "allow_yes": true,
+      "allow_yes": false,
       "entry_floor": 0.5
     },
     "certainty": {
