@@ -580,6 +580,58 @@ HTTP 200   balance = 1825 cents = $18.2551
            breakdown: shard 0 = $0.3600, shard 2 = $17.8951
 ```
 
+
+---
+
+## 2026-12-05 — SPARE KEYS ON THE READ PATH (the 3 new Kalshi APIs, per handoff AWAKEN-LIVE §9)
+
+Operator instruction was narrow and explicit: add the three new Kalshi APIs to LIVE and use them the
+way the handoff says to fix this book's rate limits — **and do nothing else from the handoff**.
+
+**What was added.** The handoff `master.env` carries three spare **Ed25519** keys on the same
+account — `KALSHI_KEY3/4/5` (`kalshi_new3/4/5.pem`, ids `2869328b…` / `64696ff2…` / `0f925f65…`) —
+plus `USE_READ_KEY` and `KALSHI_READ_KEY`. All three were proved against `/portfolio/balance`
+before wiring (`HTTP 200`, cash `$16.81` each).
+
+**What changed in the code (`kalshi.js`, `server.js`):**
+
+1. **Ed25519 signing.** `sign()` was RSA-PSS only; an Ed25519 key handed sha256+padding throws. It now
+   dispatches on the account's key type: RSA keeps the measured RSA-PSS/SHA-256 scheme untouched,
+   Ed25519 signs with `crypto.sign(null, msg, key)` (no digest, no padding). The scheme switch is the
+   whole reason the spares could not have worked before.
+2. **`accounts.live_reads`.** Built from the spare key named by `KALSHI_READ_KEY` (default 3), same
+   base URL and shard map as `live`. It exists **only** when `USE_READ_KEY` is truthy — with the gate
+   off, behaviour is byte-for-byte the old behaviour.
+3. **`raw()` routes signed READS to it.** A `GET /portfolio/{balance|positions|orders…}` on account
+   `live` is signed by `live_reads`; every POST/DELETE (place, cancel) still signs with the TRADING
+   key. A read key can only ever be handed GETs. Per-call opt-out: `{ noReadKey: true }`.
+   The 429 breaker is scoped per resolved account, so a read throttle can no longer open the trading
+   scope (and vice versa).
+4. **`GET /api/ops/signed?window_ms=…`** — the diagnostic the doc points at. Ring buffer of the last
+   300 signed calls: account, key prefix, route, status, slot wait, remaining/reset headers, plus
+   `per_minute`, `by_account`, `spare_keys_loaded`, `read_key_active`.
+
+**Measured after a LIVE-only restart (DRY untouched at boots 417, $10,148.32):**
+
+```
+health      ok=true boots=384 balance=16.8159 balance_error=''
+ops/signed  read_key_active=True key=3 (id 2869328b...) spares=3,4,5
+after POST /api/ops/sync-cash {force:true}:
+            signed calls=2  by_account={"live_reads":2}
+            live_reads 2869328b GET /portfolio/balance    429  slot 0ms
+            live_reads 2869328b GET /portfolio/positions  200  slot 7827ms
+```
+
+**Honest limit:** one 429 still appeared on the spare (`remaining 0, reset 1`), because Kalshi's
+signed limiter is enforced on the ACCOUNT, not purely the key (§1 still stands). What the spare
+buys is separation: the trading key's 10 tokens are now reserved for orders and are no longer spent
+by balance/positions polling, and the reads do not sit behind the same queue as the key another
+machine is hammering. If it needs more than that, the next lever is `KALSHI_READ_KEY` (4 or 5 are
+already loaded) and the other machine going away — not a bigger refill (law §7).
+
+`node --check` clean on both files; exit_law, gateadj, autopsy, learn, rehab, ledger, hold_rule all
+pass unchanged.
+
 So this book's cash anchor is obtainable at any time — `$18.2551` cash, `$3.0680` in positions, on
 `KALSHI_API_KEY_ID dc817127…`. What it still is NOT: proven profitable. §12.5 stands — lifetime union
 PnL was negative, and nothing here changes that.

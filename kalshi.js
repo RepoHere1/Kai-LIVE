@@ -148,8 +148,73 @@ const accounts = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// SPARE READ KEYS (2026-12-05). The trading key's signed bucket is 10 tokens and ONE
+// /portfolio/balance costs all 10, so every signed READ competes with order placement - and on
+// this account it also competes with ANOTHER MACHINE still using the same key (AWAKEN-Kai-LIVE
+// §9: 429 with remaining=6 after 90 idle seconds, and WIN notices for trades neither book
+// placed). master.env now carries THREE spare Ed25519 keys on the same account (KALSHI_KEY3/4/5,
+// id + inline PEM + path). A signed GET can be signed by a spare instead, so reads stop sharing
+// the trading key's bucket at all.
+//   USE_READ_KEY=1        gates the whole path (off by default - native behaviour preserved)
+//   KALSHI_READ_KEY        which spare signs the reads (3|4|5, default 3)
+// Orders are POST/DELETE and ALWAYS sign with the TRADING key - a read key must never be able
+// to place or cancel anything (it is only ever handed GET requests).
+// ---------------------------------------------------------------------------
+const SPARE_KEYS = [];
+for (const n of [3, 4, 5]) {
+  const id = (ENV['KALSHI_KEY' + n + '_ID'] || '').trim();
+  let pem = (ENV['KALSHI_KEY' + n + '_PRIVATE_KEY'] || '').trim();
+  if (!pem) {
+    const p = (ENV['KALSHI_KEY' + n + '_PRIVATE_KEY_PATH'] || '').trim();
+    if (p) pem = readPemFile(p, path.dirname(MASTER_ENV_PATH));
+  }
+  if (id && pem) SPARE_KEYS.push({ n: n, keyId: id, pem: pem });
+}
+const USE_READ_KEY = /^(1|true|yes|on)$/i.test(String(ENV.USE_READ_KEY || process.env.USE_READ_KEY || '').trim());
+const READ_KEY_N = parseInt(ENV.KALSHI_READ_KEY || process.env.KALSHI_READ_KEY || '3', 10) || 3;
+const READ_SPARE = SPARE_KEYS.find(k => k.n === READ_KEY_N) || SPARE_KEYS[0] || null;
+const READ_KEY_ACTIVE = !!(USE_READ_KEY && READ_SPARE);
+if (READ_KEY_ACTIVE) {
+  accounts.live_reads = {
+    keyId: READ_SPARE.keyId,
+    pem: READ_SPARE.pem,
+    base: LIVE_BASE,
+    name: 'live_reads',
+    keyN: READ_SPARE.n,
+    shards: accounts.live.shards,
+    subaccount: accounts.live.subaccount,
+  };
+}
+// Signed reads: they cost the whole bucket and cannot move money, so they are the ones worth
+// moving onto a spare key. /portfolio/orders/{id} (GET) is a read too.
+const READ_ROUTES = /^\/portfolio\/(balance|positions|orders)/;
+function readAcctFor(acctName, method, route, opts) {
+  if (!READ_KEY_ACTIVE) return null;
+  if (acctName !== 'live') return null;        // dry/demo keep their own keys
+  if (method !== 'GET') return null;           // POST/DELETE = orders = trading key, always
+  if (opts && opts.noReadKey) return null;     // explicit opt-out per call
+  if (!READ_ROUTES.test(route)) return null;
+  return accounts.live_reads;
+}
+
+// ED25519 SPARES (2026-12-05): KEY3/4/5 are Ed25519. They sign with NO digest and NO padding -
+// handing sha256/RSA options to an Ed25519 key throws, and a silent catch would surface as a 401
+// from Kalshi. RSA keys keep the measured RSA-PSS scheme exactly as before.
+const KEY_TYPE_CACHE = new WeakMap();
+function keyTypeOf(acct) {
+  const hit = KEY_TYPE_CACHE.get(acct);
+  if (hit) return hit;
+  let t = 'rsa';
+  try { t = crypto.createPrivateKey(acct.pem).asymmetricKeyType || 'rsa'; } catch (e) { t = 'rsa'; }
+  KEY_TYPE_CACHE.set(acct, t);
+  return t;
+}
 function sign(acct, method, fullPath, ts, scheme) {
   const msg = ts + method.toUpperCase() + fullPath;
+  if (keyTypeOf(acct) !== 'rsa') {
+    return crypto.sign(null, Buffer.from(msg, 'utf8'), acct.pem).toString('base64');
+  }
   const opts = scheme === 'pkcs1'
     ? { key: acct.pem, padding: crypto.constants.RSA_PKCS1_PADDING }
     : { key: acct.pem, padding: crypto.constants.RSA_PKCS1_PSS_PADDING, saltLength: crypto.constants.RSA_PSS_SALTLEN_DIGEST };
@@ -237,13 +302,50 @@ function signedSlot() {
   return next;
 }
 
+// SIGNED-CALL LEDGER (2026-12-05): which KEY signed what, and how long the call waited for a
+// slot. This is the diagnostic the awakening doc points at - GET /api/ops/signed?window_ms=...
+// - so our own signed usage can always be compared against a 429 and the "is it us?" question
+// gets an answer instead of a theory.
+const SIGNED_LOG = [];
+const SIGNED_LOG_MAX = 300;
+function noteSignedCall(rec) {
+  try {
+    SIGNED_LOG.push(rec);
+    if (SIGNED_LOG.length > SIGNED_LOG_MAX) SIGNED_LOG.splice(0, SIGNED_LOG.length - SIGNED_LOG_MAX);
+  } catch (e) { }
+}
+function getSignedLog(windowMs) {
+  const w = Number(windowMs) > 0 ? Number(windowMs) : 600000;
+  const since = Date.now() - w;
+  const rows = SIGNED_LOG.filter(r => r.at >= since);
+  const by = {};
+  for (const r of rows) by[r.acct] = (by[r.acct] || 0) + 1;
+  return {
+    window_ms: w,
+    count: rows.length,
+    per_minute: Math.round((rows.length / (w / 60000)) * 100) / 100,
+    by_account: by,
+    spare_keys_loaded: SPARE_KEYS.map(k => k.n),
+    read_key_active: READ_KEY_ACTIVE,
+    read_key_n: READ_KEY_ACTIVE ? READ_SPARE.n : null,
+    read_key_id: READ_KEY_ACTIVE ? String(READ_SPARE.keyId).slice(0, 8) + '...' : null,
+    calls: rows.slice(-60),
+  };
+}
+
 async function raw(acctName, method, route, opts) {
   opts = opts || {};
   const acct = accounts[acctName];
     if (!acct || !acct.base) throw new Error('no account config for ' + acctName);
+    // READ-KEY ROUTING (2026-12-05): a signed GET read is signed by a spare key when
+    // USE_READ_KEY is on, so it never spends the trading key's 10-token bucket. Everything
+    // else - including every order - keeps using the account it asked for.
+    const readAcct = readAcctFor(acctName, method, route, opts);
+    const use = readAcct || acct;
+    const acctLabel = readAcct ? readAcct.name : acctName;
     // Public market-data reads need no credentials; only signed routes do.
     const isPublicRoute = method === 'GET' && /^(\/markets|\/series|\/events|\/calendar|\/exchange|\/tags)/.test(route);
-    if (!isPublicRoute && (!acct.keyId || !acct.pem)) throw new Error('no credentials for ' + acctName);
+    if (!isPublicRoute && (!use.keyId || !use.pem)) throw new Error('no credentials for ' + acctLabel);
   // SIGNED-READ SERIALISER (2026-12-03). Measured directly against the account:
   //     x-ratelimit-limit: 10   x-ratelimit-cost: 10   x-ratelimit-reset: 1s
   // A single /portfolio/balance read costs the ENTIRE 10-token signed bucket, which refills
@@ -253,15 +355,16 @@ async function raw(acctName, method, route, opts) {
   // healthy (a hand-made signed probe returned 200 with the real balance).
   // This gate spaces signed calls 1.1s apart. It costs nothing when the book is quiet and it
   // is the difference between "cash unknown" and "cash known" when it is busy.
-  if (!isPublicRoute) await signedSlot();
+  let slotWaitMs = 0;
+  if (!isPublicRoute) { const t0 = Date.now(); await signedSlot(); slotWaitMs = Date.now() - t0; }
   const query = Object.assign({}, opts.query || {});
   const qs = Object.keys(query).length ? '?' + new URLSearchParams(query).toString() : '';
-  const url = acct.base + route + qs;
+  const url = use.base + route + qs;
   const pathNoQuery = '/trade-api/v2' + route;
   let lastErr = null;
   // 429 CIRCUIT BREAKER: fail fast while this scope's cooloff runs - no network
   // touch, no throttle slot held. Callers' negative caches absorb the error.
-  const bScope = RATE_BREAKER.scopeFor(acctName, method, route);
+  const bScope = RATE_BREAKER.scopeFor(acctLabel, method, route);
   const openB = RATE_BREAKER.isOpen(bScope);
   if (openB) {
     const e = new Error('429 breaker open (' + bScope + '): cooloff ' + Math.ceil((openB.until - Date.now()) / 1000) + 's left (trips ' + openB.trips + ')');
@@ -281,8 +384,8 @@ async function raw(acctName, method, route, opts) {
     const headers = isPublicRead ? {
       'Accept': 'application/json',
     } : {
-      'KALSHI-ACCESS-KEY': acct.keyId,
-      'KALSHI-ACCESS-SIGNATURE': sign(acct, method, pathNoQuery, ts, 'pss'),
+      'KALSHI-ACCESS-KEY': use.keyId,
+      'KALSHI-ACCESS-SIGNATURE': sign(use, method, pathNoQuery, ts, 'pss'),
       'KALSHI-ACCESS-TIMESTAMP': ts,
       'Content-Type': 'application/json',
       'Accept': 'application/json',
@@ -306,6 +409,7 @@ async function raw(acctName, method, route, opts) {
       continue;
     }
     const text = await r.text();
+    if (!isPublicRead) noteSignedCall({ at: Date.now(), acct: acctLabel, key: String(use.keyId || '').slice(0, 8), method: method, route: route, status: r.status, slot_wait_ms: slotWaitMs, remaining: r.headers.get('x-ratelimit-remaining'), reset: r.headers.get('x-ratelimit-reset') });
     let parsed = null;
     try { parsed = text ? JSON.parse(text) : null; } catch (e) { parsed = { raw: text }; }
     if (r.ok) { RATE_BREAKER.noteSuccess(bScope); return parsed; }
@@ -522,4 +626,4 @@ async function markets(series, limit) {
   return get('/markets', { query: { limit: limit || 5, status: 'open', series_ticker: series }, ttlMs: 1500 });
 }
 
-module.exports = { loadEnv, ENV, ENV_SOURCES, accounts, sign, raw, get, post, LIVE_BASE, DEMO_BASE, cache, markets, getCacheStats, clearCache, warmCache, placeOrderV2, cancelOrderV2, getOrder, transferBetweenShards, refreshAgent, agentActive: () => !!kalshiAgent, RATE_BREAKER };
+module.exports = { loadEnv, ENV, ENV_SOURCES, accounts, sign, raw, get, post, LIVE_BASE, DEMO_BASE, cache, markets, getCacheStats, clearCache, warmCache, placeOrderV2, cancelOrderV2, getOrder, transferBetweenShards, refreshAgent, agentActive: () => !!kalshiAgent, RATE_BREAKER, getSignedLog, spareKeys: () => SPARE_KEYS.map(k => ({ n: k.n, keyId: String(k.keyId).slice(0, 8) + '...' })), readKeyActive: () => READ_KEY_ACTIVE };

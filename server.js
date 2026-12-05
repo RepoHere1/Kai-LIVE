@@ -3601,6 +3601,12 @@ if (p === '/api/calibration') {
   return json(res, snap);
 }
   if (p === '/api/shards') return json(res, { cash: LO.cash(), shards: LO.shards ? LO.shards() : [] })
+ if (p === '/api/ops/signed') {
+   // WHICH KEY SIGNED WHAT (2026-12-05). The read-key path is only worth having if you can see
+   // it working: every signed call is recorded with its account (live vs live_reads), status and
+   // slot wait. Compare `per_minute` against a 429 to answer "is this us?" - AWAKEN-Kai-LIVE §9.
+   return json(res, kalshi.getSignedLog(Number(u.searchParams.get('window_ms') || 600000)));
+ }
  if (p === '/api/ops/sync-cash' && method === 'POST') {
    // OPERATOR SYNC (2026-11-06 storm kill): ONE forced balance validation -
    // bypasses the negative cache exactly once, still single-flight. Use when
