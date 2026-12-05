@@ -2108,7 +2108,15 @@ async function engineTick() {
     const yesFloor = (String(side).toUpperCase() === 'YES')
       ? Math.max(0, Number(state.runtime.yes_min_edge) || 0)
       : 0;
-    const minEdge = Math.max(Number(lc.min_edge ?? state.runtime.min_edge) || 0, yesFloor);
+    const _rtEdgeL = Number(state.runtime && state.runtime.min_edge);
+    // RUNTIME min_edge IS A FLOOR (2026-12-05), exactly as in the paper book. It was 0.0005 -
+    // five hundredths of a cent - and `lc.min_edge ?? runtime` let a lane's own 0.02 override it.
+    // With real fees that admits trades that pay the exchange for the privilege.
+    const minEdge = Math.max(
+      Number(lc.min_edge ?? 0) || 0,
+      Number.isFinite(_rtEdgeL) ? _rtEdgeL : 0,
+      Number(lane && lane.minEdgeFloor) || 0,
+      yesFloor);
     // CALIBRATION SHRINK + THE VACCINE, ON REAL MONEY (2026-12-05). Until now this book judged an
     // entry on the brain's RAW claim: `result.edge >= minEdge`, nothing else. The paper book has
     // run two extra gates for weeks and the difference is measurable in the same price band:

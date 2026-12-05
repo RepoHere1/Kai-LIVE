@@ -2,7 +2,7 @@
   "_comment": "OPERATOR RISK CONFIG - version controlled on purpose. Loaded OVER state.json at every boot so a torn, deleted or corrupted state file can never loosen these gates. Edit here, commit, restart.",
   "runtime": {
     "clip": 20,
-    "min_edge": 0.0005,
+    "min_edge": 0.04,
     "max_price": 0.99,
     "min_price": 0.05,
     "stop_loss": null,
@@ -141,7 +141,8 @@
     "learn_enabled": true,
     "allow_yes_lanes": false,
     "cluster_cap_per_window": 3,
-    "fair_shrink": 0.1
+    "fair_shrink": 0.1,
+    "min_fair_entry": 0.7
   },
   "trading_hours": {
     "_comment": "2026-11-15 ported from Mirror (docs only - the law lives in state.runtime.trading_hours): h8/h9 hole (h9 0 pct wr minus 15.25 n=20, h8 33 pct minus 4.87 n=21), 21/23 toxic. Good: 13,15,16,20.",

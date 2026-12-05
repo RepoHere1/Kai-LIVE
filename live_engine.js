@@ -900,7 +900,24 @@ function pendingExposure() {
         .reduce((a, p) => a + (Number(p.cost) || 0), 0);
       const roundRoom = Math.max(0, equity * roundPct - roundRisk);
       const budget = Math.min(perTradeDollars, roundRoom);
-      return Math.min(Math.floor(budget / rpx), maxContracts);
+      // BAND EV ALLOCATION, PORTED FROM THE PAPER BOOK (2026-12-05). The same arithmetic that
+      // lifted DRY's re-priced expectancy from 6.91 to 9.25 c/contract applies here: this book
+      // spends a flat stake on an edge that varies ~20x by price band. Measured on LIVE's own
+      // record - cheap entries pay (0.20-0.35 +9.65 c/ct, <0.35 +13.0) while 0.50-0.65 ran
+      // -12.3 c/ct against the price paid - and the winning $10->$19 run was NO at 0.28-0.50.
+      // Weight multiplies the RISK BUDGET: cheap high-EV cells get more dollars, thin expensive
+      // cells get fewer. Floor 0.15 so nothing is silenced, cap 2.0 so no cell owns the account.
+      const bTable = Array.isArray(rt.band_ev_weights) && rt.band_ev_weights.length
+        ? rt.band_ev_weights
+        : [
+          { max: 0.20, w: 1.60 }, { max: 0.35, w: 1.50 }, { max: 0.50, w: 1.15 },
+          { max: 0.65, w: 0.85 }, { max: 0.80, w: 0.55 }, { max: 1.01, w: 0.25 },
+        ];
+      let bw = 1;
+      for (const b of bTable) { if (rpx <= Number(b.max)) { bw = Number(b.w); break; } }
+      bw = Math.min(2, Math.max(0.15, Number.isFinite(bw) ? bw : 1));
+      const budgetAllocated = Math.min(budget * bw, roundRoom);
+      return Math.min(Math.floor(budgetAllocated / rpx), maxContracts);
     }
     const uc = usableCash();
     if (!uc || !(uc.cash > 0)) {
