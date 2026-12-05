@@ -1024,6 +1024,25 @@ function pendingExposure() {
     // The certainty lane pays the ASK and takes liquidity: post_only off,
     // immediate_or_cancel so the remainder dies instead of resting.
     const taker = !!(opts && opts.taker);
+    // POST-ONLY CROSS GUARD (2026-12-05). Kalshi rejects a post-only order that would take
+    // liquidity - measured: 47x "HTTP 400 invalid_order :: post only cross" in one day, each one a
+    // wasted 10-token signed call, and the funnel could only show them as generic rejections.
+    // A NO buy at px IS a sell of YES at (1-px), so it may rest only while (1-px) > yes_bid, i.e.
+    // px < no_ask; a YES buy may rest only while px < yes_ask. One rule for both sides: the price
+    // must stay INSIDE the spread. Prices, gates and sizing are untouched - a crossing maker order
+    // is simply not sent (and is now visible in the funnel by its own name).
+    if (!taker) {
+      const askForSide = side === 'YES' ? q.yes_ask : q.no_ask;
+      if (Number.isFinite(Number(askForSide)) && !(px < Number(askForSide))) {
+        ls.skips++;
+        ls.last_skip = 'maker ' + px.toFixed(2) + ' would cross the ' + side + ' ask ' + Number(askForSide).toFixed(2) + ' (post-only)';
+        log('live_maker_would_cross', {
+          lane: lane.name, ticker: q.ticker, side, price_px: px,
+          ask: Number(askForSide), bid: side === 'YES' ? q.yes_bid : q.no_bid,
+        });
+        return null;
+      }
+    }
     const body = {
       ticker: q.ticker,
       client_order_id: crypto.randomUUID(),

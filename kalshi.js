@@ -333,6 +333,72 @@ function getSignedLog(windowMs) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// READ-TOKEN PACER (2026-12-05, ported from the DRY book).
+// start-live.ps1 has set KAI_KALSHI_TPS=32 / KAI_KALSHI_BUCKET=240 since 2026-12-04, but THIS
+// client had no pacer at all - the signed slot below only serialises SIGNED calls - so both
+// variables were inert and every public read left unpaced. Measured consequence: six concurrent
+// /markets reads already earn a 429 from Kalshi's per-IP budget (probe: 5x200 + 1x429), and a
+// bigger burst does not 429 at all - it HANGS, so raw() aborts on its own 15s signal, retries 4x,
+// and the lane reports "network: The operation was aborted due to timeout" with zero market data.
+// That is why open_markets sat at 0 while a fresh process fetched the same URL in 378ms.
+// Paying for each request in tokens turns a thundering herd into a queue: at the configured
+// 32 tps x 0.25 safety = 8 tokens/s, one 50-token /markets read every ~6.25s, which is the fair
+// share the handoff documents for a ~17.6 token/s account shared by both books.
+const PACER = {
+  TPS: Math.max(10, Number(process.env.KAI_KALSHI_TPS) || 32),        // read tokens/s
+  BUCKET: Math.max(50, Number(process.env.KAI_KALSHI_BUCKET) || 240), // read bucket tokens
+  SAFETY: Math.min(1, Math.max(0.1, Number(process.env.KAI_KALSHI_SAFETY) || 0.25)),
+  buckets: {},     // 'kalshi' | 'demo' -> { tokens, at }
+  byRoute: {},
+  MAX_WAIT_MS: Math.max(1000, Number(process.env.KAI_KALSHI_MAX_WAIT_MS) || 45000),
+  waits: 0, overruns: 0, reqs: 0, spent: 0,
+  refill() { return this.TPS * this.SAFETY; },
+  cap() { return this.BUCKET * this.SAFETY; },
+  note(label, tokens) { const r = this.byRoute[label] || (this.byRoute[label] = { n: 0, tokens: 0 }); r.n++; r.tokens += tokens; },
+  // Signed and unsigned traffic are two different Kalshi pools but the same spend of ours; one
+  // bucket per real host caps the TOTAL this process can emit, which is the number that matters
+  // when the key is shared with another machine.
+  bucketKey(scope) { return /demo-api\.kalshi\.co/.test(scope) ? 'demo' : 'kalshi'; },
+  async take(scope, cost) {
+    const c = Math.max(1, Number(cost) || 10);
+    const bk = this.bucketKey(scope);
+    // Zero-burst cold start: a new bucket begins EMPTY so a boot cannot fire a clump of requests.
+    const b = this.buckets[bk] || (this.buckets[bk] = { tokens: 0, at: Date.now() });
+    const start = Date.now();
+    for (;;) {
+      const now = Date.now();
+      const add = ((now - b.at) / 1000) * this.refill();
+      if (add > 0) { b.tokens = Math.min(this.cap(), b.tokens + add); b.at = now; }
+      if (b.tokens >= c) { b.tokens -= c; this.reqs++; this.spent += c; this.note(bk + ' ' + scope, c); return true; }
+      if (Date.now() - start > this.MAX_WAIT_MS) {
+        this.overruns++;
+        const e = new Error('paced out: ' + scope + ' needs ' + c + ' tokens, has ' + b.tokens.toFixed(1) + ' after waiting ' + Math.round((Date.now() - start) / 1000) + 's');
+        e.paced = true; e.status = 429;
+        throw e;
+      }
+      this.waits++;
+      const need = Math.ceil(((c - b.tokens) / this.refill()) * 1000);
+      await new Promise(r => setTimeout(r, Math.max(25, Math.min(need, 250))));
+    }
+  },
+  snapshot() {
+    const now = Date.now();
+    const hosts = {};
+    for (const h of Object.keys(this.buckets)) {
+      const b = this.buckets[h];
+      hosts[h] = { tokens: Number(Math.min(this.cap(), b.tokens + ((now - b.at) / 1000) * this.refill()).toFixed(1)) };
+    }
+    const byRoute = Object.entries(this.byRoute).map(([k, v]) => ({ route: k, n: v.n, tokens: v.tokens })).sort((a, b) => b.tokens - a.tokens).slice(0, 8);
+    return { tps: this.TPS, bucket: this.BUCKET, safety: this.SAFETY, effective_tps: Math.round(this.refill()), waits: this.waits, overruns: this.overruns, reqs: this.reqs, spent_tokens: this.spent, by_route: byRoute, hosts };
+  },
+};
+// Documented cost: a filtered GET /markets is 50 tokens (x-ratelimit-cost: 50); everything else 10.
+function endpointCost(method, route) {
+  if (method === 'GET' && route === '/markets') return 50;
+  return 10;
+}
+
 async function raw(acctName, method, route, opts) {
   opts = opts || {};
   const acct = accounts[acctName];
@@ -392,6 +458,18 @@ async function raw(acctName, method, route, opts) {
     };
     const init = { method, headers };
     if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
+    // PAY FOR THE REQUEST BEFORE SENDING IT (2026-12-05). Before this line, this book had NO
+    // read pacer: eight lanes plus the section polls could emit a clump of 50-token /markets
+    // reads in the same second, Kalshi's per-IP budget answered with 429s (measured at six
+    // concurrent) and with hangs at anything larger, and every hung read burned a 15s abort and
+    // three retries - the "no market data at all" state, with open_markets at 0. Waiting for
+    // tokens here is the difference between a herd and a queue.
+    try {
+      await PACER.take(bScope, endpointCost(method, route));
+    } catch (paceErr) {
+      lastErr = paceErr;
+      throw paceErr;   // fail fast; the market cache serves the last good value
+    }
     let r;
     try {
       // TIMEOUT GUARD: a stalled TCP connection used to hang this promise
@@ -626,4 +704,4 @@ async function markets(series, limit) {
   return get('/markets', { query: { limit: limit || 5, status: 'open', series_ticker: series }, ttlMs: 1500 });
 }
 
-module.exports = { loadEnv, ENV, ENV_SOURCES, accounts, sign, raw, get, post, LIVE_BASE, DEMO_BASE, cache, markets, getCacheStats, clearCache, warmCache, placeOrderV2, cancelOrderV2, getOrder, transferBetweenShards, refreshAgent, agentActive: () => !!kalshiAgent, RATE_BREAKER, getSignedLog, spareKeys: () => SPARE_KEYS.map(k => ({ n: k.n, keyId: String(k.keyId).slice(0, 8) + '...' })), readKeyActive: () => READ_KEY_ACTIVE };
+module.exports = { loadEnv, ENV, ENV_SOURCES, accounts, sign, raw, get, post, LIVE_BASE, DEMO_BASE, cache, markets, getCacheStats, clearCache, warmCache, placeOrderV2, cancelOrderV2, getOrder, transferBetweenShards, refreshAgent, agentActive: () => !!kalshiAgent, RATE_BREAKER, PACER, getSignedLog, spareKeys: () => SPARE_KEYS.map(k => ({ n: k.n, keyId: String(k.keyId).slice(0, 8) + '...' })), readKeyActive: () => READ_KEY_ACTIVE };

@@ -3503,6 +3503,10 @@ async function handle(req, res) {
       balance_error: LO.cashError ? LO.cashError() : null,
       // 429 CIRCUIT BREAKER (2026-11-15): live view of every rate scope
       rate_breaker: (kalshi.RATE_BREAKER && kalshi.RATE_BREAKER.snapshot) ? kalshi.RATE_BREAKER.snapshot() : {},
+    // READ-TOKEN PACER (2026-12-05): the book now pays tokens for every read, so this is the
+    // authoritative answer to "why is nothing trading" - a low `reqs` with rising `waits` means
+    // the account's budget is the binding constraint, not the gates.
+    pacer: (kalshi.PACER && kalshi.PACER.snapshot) ? kalshi.PACER.snapshot() : {},
       // CASH LEDGER (storm kill): what the engine believes cash is, how it
       // knows (anchor source/age + applied money events), and when the next
       // REST validation may fire. All memory - zero network.

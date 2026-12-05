@@ -669,6 +669,61 @@ refused with "insufficient live cash for shard N" and the book looked dead.
 
 `usable` is now `totalCashAcrossShards() - pendingExposure() - CASH_BUFFER`, where the total sums the
 REST shard map and falls back to the cash anchor when no read has landed in-process (the normal state
+
+---
+
+## 2026-12-05 (bug hunt) — TWO REAL BUGS WERE STOPPING TRADING, AND NEITHER WAS A GATE
+
+Operator: "recheck live code to see if anything else is preventing trading, meaning bugs etc not
+programmed gates." Found two. Both fixed, both measured.
+
+### BUG 1 — this client had NO read-token pacer, so `start-live.ps1`'s pacing knobs were inert
+
+`start-live.ps1` has set `KAI_KALSHI_TPS=32` / `KAI_KALSHI_BUCKET=240` since 2026-12-04. Nothing in
+`kalshi.js` read them: the only throttle was `signedSlot()` (signed calls, 2.6s), so **every public
+read left unpaced**. Lanes plus the section polls emitted clumps of 50-token `/markets` reads; the
+per-IP budget answered with 429s (measured: 6 concurrent reads = 5x200 + 1x429) and anything larger
+**hung** rather than 429ing. Each hung read burned the 15s abort and three retries, so lanes reported
+`dry: network: The operation was aborted due to timeout | demo: ...` with `open_markets: 0` — the book
+was blind while a fresh process fetched the same URL in 378ms.
+
+Proof it was ours and not the network: a fresh process using this book's *exact* agent config
+(`connect 6s / keepAlive 4s / pipelining 0 / headers 12s / body 15s`) did 8 concurrent reads in
+329-533ms, then 429s - never a hang. And `PACER.reqs` grew in single digits over minutes, i.e. most
+reads never reached the wire at all.
+
+**Fix:** ported the DRY book's `PACER` (token bucket, zero-burst cold start, per-host buckets, honest
+`paced out` failure) and made `raw()` **pay for every request before sending it**
+(`PACER.take(bScope, endpointCost(method, route))`; a filtered `/markets` = 50 tokens, everything
+else 10). Exposed at `GET /api/health` → `pacer`. Measured after restart: `effective_tps 8`,
+`reqs 37`, `spent 1210`, `overruns 0-5`, and — the point — **`live_balance 16.5359 source:rest
+err:null`**, spot feeds fresh (`BTC 111ms`, `stale_frames 0`), orders placing and an
+`entry_fill:KXXRP15M-…` booked.
+
+### BUG 2 — post-only orders were being sent ACROSS the spread: 47 rejections in one day
+
+Funnel: `live_order_rejected=77`, of which **47** were
+`HTTP 400 POST /portfolio/events/orders {"code":"invalid_order","details":"post only cross"}`. Every
+non-taker order is submitted `post_only: true`, and nothing checked whether the price would take
+liquidity — so each one cost a 10-token signed call to be told no.
+
+A NO buy at `px` is a YES sell at `(1-px)`: it rests only while `(1-px) > yes_bid`, i.e. `px < no_ask`.
+A YES buy rests only while `px < yes_ask`. One rule for both sides — stay inside the spread.
+**Fix:** a pre-send guard that skips the order with its own event (`live_maker_would_cross`) instead
+of transmitting a doomed one. No price, gate or sizing changed. Measured: **0 rejections in the 20
+minutes after**, with orders still being placed and filled.
+
+### What is still true (not a bug, a fact)
+
+Reads still 429 in bursts because the account's read budget is shared by three clients: this book,
+DRY, and the **other machine** (the handoff's §9). The pacer now guarantees our fair share and makes
+the queue visible; it cannot manufacture budget. Evidence to watch: `pacer.waits` climbing with
+`overruns` rising means the account - not the gates - is the binding constraint.
+
+Also worth knowing: `series_kind.marketsFor()` caches `[]` on a failed read and reports
+`no coherent open market`, which is how a *network* failure was masquerading as a *market* condition.
+Not changed here; the pacer removes the cause.
+
 while another machine hammers the same key). `fundShard(target, cost)` then moves the collateral, as it
 always did — sizing simply no longer refuses before it gets the chance. `live_entry_balance_self_aware`
 now records `total_shard_cash` beside `usable`.
