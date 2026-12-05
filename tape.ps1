@@ -540,7 +540,20 @@ while ($true) {
     $uTxt = if ($lastUnion) { " | UNION $($lastUnion.trades) settled $($lastUnion.win_rate)% WR" } else { '' }
 
     }
-    HourLine 'DarkCyan' ("PULSE alive | bal `${0} | all_no `${1} (n={2}) | lanes `${3} (n={4}) | TOTAL `${5}{10} | acct `${6} | lanes {7} on | uptime {8}m | boots {9}" -f (BalTxt $lastBal), (BalTxt $lastPnl), ($(if ($nb) { $nb.book.entries } else { '?' })), (BalTxt $lastLanePnl), $lastLaneCount, $totPnl, ($(if ($lastAcct -ne $null) { [Math]::Round($lastAcct,2) } else { '?' })), $lanesOn, [int]($lastUptime/60), $boots, $uTxt)
+    # FENCED LANE TAG (2026-12-04). The union counts ALL NO (operator order), but that book has
+   # not traded since 2026-11-03 - its entry floor (0.50) sits above its own price caps (0.49),
+   # so it is fenced by construction. Printing "-35.92 (n=186)" with no age reads as a live
+   # bleed; the tag makes the number answer for itself.
+   $anTag = ''
+   try {
+     $an = $null
+     if ($lastUnion -and $lastUnion.books) { $an = $lastUnion.books.all_no }
+     if ($an) {
+       if ($an.fenced) { $anTag = ' FENCED' + $(if ($an.idle_days -ne $null) { ' ' + [int]$an.idle_days + 'd' } else { '' }) }
+       elseif ($an.idle_days -ne $null -and [int]$an.idle_days -ge 7) { $anTag = ' idle ' + [int]$an.idle_days + 'd' }
+     }
+   } catch { }
+   HourLine 'DarkCyan' ("PULSE alive | bal `${0} | all_no `${1} (n={2}{11}) | lanes `${3} (n={4}) | TOTAL `${5}{10} | acct `${6} | lanes {7} on | uptime {8}m | boots {9}" -f (BalTxt $lastBal), (BalTxt $lastPnl), ($(if ($nb) { $nb.book.entries } else { '?' })), (BalTxt $lastLanePnl), $lastLaneCount, $totPnl, ($(if ($lastAcct -ne $null) { [Math]::Round($lastAcct,2) } else { '?' })), $lanesOn, [int]($lastUptime/60), $boots, $uTxt, $anTag)
 
     # ---- FLUSH: one status block, once per hour - trades and shadow trades
     # printed above are live, chronological; only these status lines bunch. ----

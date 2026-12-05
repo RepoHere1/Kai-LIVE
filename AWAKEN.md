@@ -54,6 +54,17 @@ separates them is inputs, timing or noise — **not the model and not the gates.
    429 headers (`cost=50`, `reset=2.84`), not by `/account/limits`. A 50-token `/markets` read is
    the atomic unit, so a bucket cap under 50 can never issue one. Split 8 t/s + 8 t/s; when DRY
    took 15, LIVE's balance read 429'd and the cash anchor went 18 minutes stale, hiding $1.90.
+8. **A FENCED LANE IS NOT A BLEEDING LANE.** `all_no_markets` shows `-$35.92 (n=186)` in the union
+   and it looks like the worst book in the system. It is not trading at all: every one of those
+   186 trades is from 31 Oct-3 Nov, its hard ENTRY FLOOR LAW is 0.50 while its own price caps are
+   0.49 (`max_no_price` / `max_yes_price`), so **no candidate can ever be eligible** — the fence
+   doing exactly what it was built to do after a 1,408-row shadow ledger showed sub-0.50 bled
+   -11.24 c/ct. The server now publishes `books.all_no.{last_trade_at,idle_days,fenced,fence}`
+   and the tape prints `FENCED 31d` beside the number. Before you "fix" a loss, check its age:
+   174 of those 186 exits were `stop_loss`/`take_profit`/`trail_stop`, i.e. the very paths the
+   EXIT LAW has since deleted, so the figure measures code that no longer runs.
+   To re-arm it, the operator consciously raises the caps to >= the 0.50 floor (pre-register the
+   hypothesis first, per law 5) — never by lowering the floor.
 
 ## Current gate state — released on operator instruction, UNPROVEN
 

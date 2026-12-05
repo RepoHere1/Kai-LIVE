@@ -2580,10 +2580,40 @@ async function refreshLedger(force) {
         win_rate: today.length ? Number((100 * tw / today.length).toFixed(1)) : null,
       },
       // TWO BOOKS, NAMED AND BOTH COUNTED IN THE UNION ABOVE.
-      books: {
-        lanes: { trades: laneRows.length, pnl: Number(lanePnl.toFixed(2)), open: openN },
-        all_no: { trades: allNo.length, pnl: Number(allNoPnl.toFixed(2)), label: 'ALL NO (live lane, counted)' },
-      },
+      // BUT A FENCED LANE MUST NOT READ AS A BLEEDING ONE (2026-12-04). The ALL NO lane has
+      // not opened a position since 2026-11-03, because its own ENTRY FLOOR LAW (hard 0.50,
+      // from a 1,408-row shadow ledger where sub-0.50 bled -11.24 c/ct) sits ABOVE its
+      // configured price caps (max_no_price / max_yes_price 0.49) - so every candidate is
+      // ineligible by construction. That is the fence working, not a loss being taken. The
+      // union still counts it (operator order 2026-12-01), but it now carries its last trade
+      // date, its idle days and a explicit fenced flag, because "-$35.92 (n=186)" printed
+      // without an age reads as a live problem - and it fooled me into calling it one.
+      books: (() => {
+        const cfgAN = (state.runtime && state.runtime.all_no) || {};
+        const anFloor = Math.max(0.50, Number.isFinite(Number(cfgAN.entry_floor)) ? Number(cfgAN.entry_floor) : 0.50);
+        const anCap = Math.max(Number(cfgAN.max_no_price) || 0, Number(cfgAN.max_yes_price) || 0);
+        const anFenced = anCap > 0 && anCap < anFloor;
+        const anLast = allNo.length
+          ? allNo.slice().sort((a, b) => String(a.exit_timestamp || '').localeCompare(String(b.exit_timestamp || ''))).pop()
+          : null;
+        const anLastAt = anLast ? (anLast.exit_timestamp || null) : null;
+        const anIdleDays = anLastAt ? Math.floor((Date.now() - Date.parse(anLastAt)) / 86400000) : null;
+        return {
+          lanes: { trades: laneRows.length, pnl: Number(lanePnl.toFixed(2)), open: openN },
+          all_no: {
+            trades: allNo.length, pnl: Number(allNoPnl.toFixed(2)),
+            open: (state.live.positions || []).filter(p => p.strategy === 'all_no_markets').length,
+            last_trade_at: anLastAt,
+            idle_days: anIdleDays,
+            fenced: anFenced,
+            fence: anFenced ? ('entry floor ' + anFloor.toFixed(2) + ' > price cap ' + anCap.toFixed(2)) : null,
+            label: anFenced
+              ? ('ALL NO (FENCED' + (anIdleDays != null ? ' ' + anIdleDays + 'd' : '') + '; -$' +
+                 Math.abs(Number(allNoPnl.toFixed(2))).toFixed(2) + ' is pre-law history)')
+              : 'ALL NO (live lane, counted)',
+          },
+        };
+      })(),
       open_positions: openN,
       last_trade: last ? {
         id: last.id || null, market_id: last.market_id || null, strategy: last.strategy || null,
