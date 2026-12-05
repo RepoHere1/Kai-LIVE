@@ -3216,7 +3216,14 @@ function closeAllNoPosition(position_id, exit_price, exit_reason) {
   const proceeds = Number((pos.quantity * exit_price).toFixed(2));
   // BOTH legs, Kalshi formula: 0.07*p*(1-p) per contract.
   const fee_exit = Number((pos.quantity * 0.07 * exit_price * (1 - exit_price)).toFixed(4));
-  const fee_paid = Number(((pos.fee_entry || 0) + fee_exit).toFixed(4));
+  // FEE LEDGER FIX (2026-12-04). This read `pos.fee_entry`, a field the live engine never
+  // writes - it accumulates every fill's real fee into `pos.fees` (live_engine, entry fill:
+  // pos.fees += deltaFees, where deltaFees comes from the exchange's taker/maker fee fields).
+  // Result measured across 439 LIVE trades: fee_paid = $0.00, i.e. every c/ct the live book
+  // reported was flattered by the whole fee. Prefer fee_entry when a lane sets it, otherwise
+  // book the fees the fills actually carried.
+  const feeEntry = (pos.fee_entry != null) ? Number(pos.fee_entry) : (Number(pos.fees) || 0);
+  const fee_paid = Number((feeEntry + fee_exit).toFixed(4));
   const pnl = Number((proceeds - pos.cost - fee_paid).toFixed(2));
   const roi = pos.cost > 0 ? Number(((pnl / pos.cost) * 100).toFixed(1)) : 0;
   const net_pnl = pnl;

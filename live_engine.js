@@ -861,6 +861,18 @@ function pendingExposure() {
       ls.skips++; ls.last_skip = 'lane hour law: ' + new Date().getUTCHours() + 'Z is a measured loss hour for this lane';
       return null;
     }
+    // YES-SIDE GATE (2026-12-04, pre-registered as live-no-yes). Measured on this book's own
+    // settled record: YES is 34.9% WR against 54c paid, -11.06 c/ct, t=-2.54 (n=89) while NO is
+    // +3.96 c/ct - the only cell in either book that is significantly NEGATIVE. Per (side, price)
+    // cell LIVE earns 5-10c less than the paper book, and YES is where that shortfall is
+    // largest. runtime.allow_yes_lanes = false blocks it; true (or unset) restores.
+    if (String(side).toUpperCase() === 'YES') {
+      const _rt = (st().runtime || {});
+      if (_rt.allow_yes_lanes === false) {
+        ls.skips++; ls.last_skip = 'YES side gated: measured -11.06 c/ct at t=-2.54 on this book';
+        return null;
+      }
+    }
     // ---- INTELLIGENT STAKING (2026-12-01, ported from the DRY book) ------------
     // Price-driven sizing (qty = budget / price) hands the MOST contracts to the
     // CHEAPEST ticket - which is also the largest possible loss. The DRY tape showed
