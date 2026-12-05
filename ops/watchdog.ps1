@@ -156,6 +156,27 @@ function Format-Tape($j) {
   }
   return $b
 }
+# STARTING, NOT DOWN (2026-12-05). A boot on this box takes 2-5 minutes before the port is bound
+# (state -> DB sync, then thousands of calibration inserts and a ledger rebuild), and two ~22s
+# polls inside that window used to count as two strikes and GRACEFULLY restart the book mid-boot.
+# Observed live: "mirror port REFUSED (strike 2/2) ... issuing GRACEFUL restart" while the process
+# was healthy, burning CPU and writing state.json - the supervisor was fighting the boot it exists
+# to protect. A server.js node process for THAT book (identified by its own heap cap) younger than
+# the grace window is STARTING: no strike, no restart. Older than the grace = really down.
+$script:STARTING_GRACE_MIN = 6
+$script:HEAP_CAP = @{ 'mirror' = '1536'; 'live' = '1024' }
+function Test-Starting([string]$srv) {
+  try {
+    $cap = $script:HEAP_CAP[$srv]
+    $procs = @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
+      Where-Object { $_.CommandLine -match 'server\.js' -and $_.CommandLine -match ('--max-old-space-size=' + $cap) })
+    if ($procs.Count -eq 0) { return $false }
+    $oldest = ($procs | Sort-Object CreationDate | Select-Object -First 1)
+    $ageMin = ((Get-Date) - $oldest.CreationDate).TotalMinutes
+    return ($ageMin -lt $script:STARTING_GRACE_MIN)
+  } catch { return $false }
+}
+
 $tick = 0
 $script:MT = 'warming'
 $script:LT = 'warming'
@@ -192,6 +213,10 @@ while ($true) {
       continue
     }
     $up[$srv] = $false
+    if (Test-Starting $srv) {
+      WLog "$srv port not bound yet but its pid is booting (<$($script:STARTING_GRACE_MIN)m) - STARTING, no strike"
+      continue
+    }
     $strikes[$srv] = $strikes[$srv] + 1
     WLog "$srv port REFUSED (strike $($strikes[$srv])/2)"
     if ($strikes[$srv] -lt 2) { continue }

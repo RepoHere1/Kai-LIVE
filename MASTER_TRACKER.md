@@ -622,6 +622,48 @@ after POST /api/ops/sync-cash {force:true}:
             live_reads 2869328b GET /portfolio/positions  200  slot 7827ms
 ```
 
+---
+
+## 2026-12-05 — WHAT WAS ACTUALLY BLOCKING THIS BOOK FROM TRADING, AND THE CERTAINTY ALLOCATION
+
+**The blocker was `usable`, not the gates.** The funnel said it plainly:
+
+```
+btc_1h_updown  insufficient live cash for shard 2 ($-0.10 usable, 1 contract = $0.48)
+```
+
+on an account holding **$11.36**. `live_engine.js` computed
+
+```js
+usable = shardBalance(target) + shardBalance(0) - pendingExposure() - CASH_BUFFER
+```
+
+— only the target shard plus shard 0. Collateral on shard 1/3 was invisible, and a target shard
+carrying a lot of pending exposure went NEGATIVE while the money sat one shard away. Every lane then
+refused with "insufficient live cash for shard N" and the book looked dead.
+
+`usable` is now `totalCashAcrossShards() - pendingExposure() - CASH_BUFFER`, where the total sums the
+REST shard map and falls back to the cash anchor when no read has landed in-process (the normal state
+while another machine hammers the same key). `fundShard(target, cost)` then moves the collateral, as it
+always did — sizing simply no longer refuses before it gets the chance. `live_entry_balance_self_aware`
+now records `total_shard_cash` beside `usable`.
+
+**Certainty now honours its own config.** `runtime.certainty.{order_pct,max_order_pct}` have existed
+since 2026-11-27 but THIS engine never read them: the extremes family was sized by the generic clip and
+then flattened by the absolute cap, so the strongest lane stayed rationed exactly as DRY was before its
+fix. `certaintyOrderCap()` is ported (percent of live bankroll, `min_order_dollars` floor, `max_order_pct`
+ceiling) and applies to certainty/sniper/lottery only. Every existing guard still binds and can only
+shrink it: usable cash, the position cap, `max_order_dollars`.
+
+**Also fixed here:** `ops/watchdog.ps1` counted a 2-5 minute boot as two "port refused" strikes and
+restarted the book mid-boot (measured twice at 14:49/14:53). `Test-Starting` now recognises a booting
+`server.js` for this book by its own heap cap and grants a 6-minute grace instead of a strike.
+
+**Evidence after restart:** boots 385, cash $16.8159 anchored from REST, 10/10 lanes running, and the
+funnel contains NO cash refusals — only real gates (`no edge 0.0084 < 0.02`, `spot feed stale`,
+`entry price 0.1 below floor`). Watchdog: `mirror=up live=up strikes=(0/0)`.
+
+
 **Honest limit:** one 429 still appeared on the spare (`remaining 0, reset 1`), because Kalshi's
 signed limiter is enforced on the ACCOUNT, not purely the key (§1 still stands). What the spare
 buys is separation: the trading key's 10 tokens are now reserved for orders and are no longer spent

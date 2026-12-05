@@ -508,6 +508,22 @@ function pendingExposure() {
     return b && Number.isFinite(b.balance) ? b.balance : 0;
   }
 
+  // TOTAL CASH ACROSS EVERY SHARD (2026-12-05) - this is what was blocking LIVE from trading.
+  // Sizing used to read `shardBalance(target) + shardBalance(0)`, so collateral sitting on any
+  // OTHER shard was invisible and a target shard holding $2.24 with pending exposure computed
+  // "$-0.10 usable" on an account that held $11.36 - every lane then refused with
+  // "insufficient live cash for shard N" while the money sat one shard away. fundShard() below
+  // already moves collateral, so the budget must be judged on the WHOLE account.
+  // bal.breakdown is the REST shard map; when it is empty (no read in this process) fall back to
+  // the cash anchor rather than reporting a phantom 0.
+  function totalCashAcrossShards(fallbackCash) {
+    const rows = bal.breakdown || [];
+    if (!rows.length) return Number.isFinite(fallbackCash) ? Number(fallbackCash) : 0;
+    let t = 0;
+    for (const b of rows) if (Number.isFinite(b.balance)) t += Number(b.balance);
+    return Number(t.toFixed(4));
+  }
+
   // Kalshi collateral is per exchange shard. The shard the market lives on must hold the cost
   // before the order posts. 2026-11-05 FIX: the account had ~$4.29 stranded on shard 2 while
   // shard 0 (the elections engine's home) was dry — the old code could only push 0 -> N and
@@ -890,14 +906,31 @@ function pendingExposure() {
       const budget = Math.min(perTradeDollars, roundRoom);
       return Math.min(Math.floor(budget / rpx), maxContracts);
     }
+    // CERTAINTY ORDER CAP - PERCENT OF BANKROLL (2026-12-05). Same shape as the DRY book's
+    // certaintyOrderCap(): order_pct of equity per order, a max_order_pct ceiling, and a
+    // min_order_dollars floor so a $0.99 near-certain contract can still fit one ticket.
+    // Every knob is config-driven (runtime.certainty); the defaults preserve the old intent.
+    function certaintyOrderCap(equityCash) {
+      const rt = (st().runtime && st().runtime.certainty) || {};
+      const eq = Math.max(1, Number(equityCash) || 1);
+      const pct = Number(rt.order_pct) > 0 ? Number(rt.order_pct) : 0.025;
+      const maxPct = Number(rt.max_order_pct) > 0 ? Number(rt.max_order_pct) : 0.05;
+      const floorDollars = Number.isFinite(Number(rt.min_order_dollars)) ? Math.max(0, Number(rt.min_order_dollars)) : 1.05;
+      return Number(Math.max(0.01, Math.min(eq * maxPct, Math.max(floorDollars, eq * pct))).toFixed(2));
+    }
     const uc = usableCash();
     if (!uc || !(uc.cash > 0)) {
       ls.skips++; ls.last_skip = 'live cash unavailable: ' + (bal.error || 'no balance read yet');
       return null;
     }
     const target = Number.isInteger(q.exchange_index) ? q.exchange_index : 0;
-    const movable = target === 0 ? 0 : shardBalance(0);
-    const usable = shardBalance(target) + movable - pendingExposure() - CASH_BUFFER;
+    // TOTAL-ACCOUNT USABLE (2026-12-05, the LIVE tradeability fix). Was: shardBalance(target) +
+    // shardBalance(0) - pending - buffer, which ignored collateral on every other shard and went
+    // NEGATIVE on a funded account ("$-0.10 usable" against $11.36 of cash), refusing every entry.
+    // fundShard(target, cost) moves the money, so gate on all shards and let the transfer happen.
+    const totalShardCash = totalCashAcrossShards(uc.cash);
+    const otherShards = Math.max(0, Number((totalShardCash - shardBalance(target)).toFixed(4)));
+    const usable = totalShardCash - pendingExposure() - CASH_BUFFER;
     // POSITION CAP: no single entry may risk more than max_position_pct of
     // cash (default 25%). Evidence: a clip-scaled $11.55 entry on a $24
     // account (47%) - the heat gates only count OPEN positions, so the first
@@ -906,7 +939,16 @@ function pendingExposure() {
     // ABSOLUTE ORDER CAP: a stale cash figure must NEVER produce a big bet.
     // This is what makes the stale-cash fallback safe.
     const hardCap = (st().runtime && st().runtime.max_order_dollars) || 0.50;
-    const budget = Math.min(effectiveClip(), usable, posCap, hardCap);
+    // CERTAINTY CAPITAL ALLOCATION (2026-12-05). config.json has carried
+    // runtime.certainty.{order_pct,max_order_pct} since 2026-11-27, but THIS engine never read
+    // them: certainty/sniper/lottery were sized by the generic clip and then flattened by the
+    // absolute hard cap, so the strongest lane stayed rationed to one contract exactly as DRY was
+    // before that book made the switch to a percentage of bankroll. The extremes family now sizes
+    // as a fraction of the live bankroll - and the guards are unchanged and still binding: usable
+    // cash, the position cap and max_order_dollars can all shrink it further, never enlarge it.
+    const isCertExtreme = !!(lane && (lane.name === 'certainty' || lane.name === 'sniper' || lane.name === 'lottery'));
+    const certCap = isCertExtreme ? certaintyOrderCap(uc.cash) : null;
+    const budget = Math.min(isCertExtreme ? certCap : effectiveClip(), usable, posCap, hardCap);
     // PRICE-AWARE CLIP: the clip is a DOLLAR budget sized for normal prices
     // (~25c+). At 5c a dollar budget buys hundreds of lottery tickets and one
     // wrong model call wipes the whole clip (evidence: -$16 settled on a 0.05
@@ -930,7 +972,8 @@ function pendingExposure() {
       log('live_entry_balance_self_aware', {
         lane: (lane ? lane.name : '?'), ticker: q.ticker, side, price_px: px,
         balance_total: uc.cash, source: uc.source, stale_ms: uc.anchor_age_ms,
-        shard_index: target, shard_cash: shardBalance(target), movable: movable,
+        shard_index: target, shard_cash: shardBalance(target), movable: otherShards,
+        total_shard_cash: totalShardCash,
         pending_exposure: pendingExposure(), usable: usable,
         pos_cap: posCap, hard_cap: hardCap, budget: budget,
         effective_clip: effectiveClip(), final_qty: qty,

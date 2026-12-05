@@ -52,7 +52,8 @@
       "order_pct": 0.025,
       "max_order_pct": 0.05,
       "lane_budget_pct": 0.33,
-      "_sizing": "2026-11-27: certainty sized as % of shared bankroll (2.5%/order, 5% ceiling, 30% lane budget), not a fixed .05.",
+      "min_order_dollars": 1.05,
+      "_sizing": "2026-11-27: certainty sized as % of shared bankroll (2.5%/order, 5% ceiling, 30% lane budget), not a fixed .05. 2026-12-05: THIS engine now honours order_pct/max_order_pct/min_order_dollars (it previously ignored them and used the generic clip).",
       "max_margin": 0.15
     },
     "take_profit": null,
