@@ -556,6 +556,38 @@ clean, but only because its two saves did not happen to overlap.
 Fix: the sync flush writes `state.json.tmp.<pid>.sync`. `node --check` clean, and both books were
 subjected to repeated graceful stops afterwards with `state.json` re-parsed after each one.
 
+
+---
+
+## 2026-12-04 (later still) — CORRECTION: THIS BOOK WAS NEVER MISSING ITS KEY
+
+The entry above says the live RSA key "did not come across" and that the book must fail closed until
+someone recovers or rotates a key. **Wrong.** `kalshi_prod_key_2.pem` (RSA 2048, fp
+`6e1e0ee13a85ef58`) was at the **root of the handoff stick** the entire time, along with five other
+PEMs. My `Get-ChildItem 'F:\' -Recurse -Include '*.pem'` skipped the root of the drive — the form
+needs `'F:\*'` or `-Filter` — so I reported "no RSA key on the media" from a scan that had a hole in
+it. The operator was right; the tooling was quietly narrower than the claim.
+
+**Wired (no servers started):** `C:\Keys\kalshi_prod_key_2.pem`, `KALSHI_PRIVATE_KEY_PATH` repointed,
+and `KALSHI_LIVE_PRIVATE_KEY` written inline into all three `master.env` copies so the credential
+travels on the stick.
+
+**Proved with a signed read, not a boot:**
+```
+GET /trade-api/v2/portfolio/balance   (RSA-PSS/SHA-256 over ts+GET+path)
+HTTP 200   balance = 1825 cents = $18.2551
+           portfolio_value = 306 cents = $3.0680
+           breakdown: shard 0 = $0.3600, shard 2 = $17.8951
+```
+
+So this book's cash anchor is obtainable at any time — `$18.2551` cash, `$3.0680` in positions, on
+`KALSHI_API_KEY_ID dc817127…`. What it still is NOT: proven profitable. §12.5 stands — lifetime union
+PnL was negative, and nothing here changes that.
+
+**Operational warning that fell out of the proof:** the same key 429'd 4 times in a row while nothing
+local was running, because the OLD PC is still trading this account. One key = one 10-token signed
+bucket (~1 balance read/second). Never run the books on two hosts against one key.
+
 **For THIS book it is worse than an inconvenience:** `state.json` is the only record of what the
 account holds. A spliced file means the next boot cannot read positions, and the book would size new
 orders while the exchange still holds the old ones — the exact failure §1/§0 forbids. After any
