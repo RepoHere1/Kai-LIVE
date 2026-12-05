@@ -8,7 +8,7 @@
     "stop_loss": null,
     "max_exposure_pct": 0.99,
     "max_position_pct": 0.95,
-    "max_order_dollars": 1,
+    "max_order_dollars": 2.1,
     "all_no": {
       "min_entry_price": 0.15,
       "max_no_price": 0.7,
@@ -41,7 +41,7 @@
       "max_tau_sec": 180,
       "min_z": 1.8,
       "max_qty": 25,
-      "max_concurrent": 60,
+      "max_concurrent": 1,
       "cooldown_ms": 10000,
       "vol_multiplier": 1.2,
       "basis_pct": 0.0001,
@@ -50,8 +50,8 @@
       "settle_window_sec": 60,
       "require_empirical": false,
       "max_feed_age_ms": 2000,
-      "order_pct": 0.025,
-      "max_order_pct": 0.05,
+      "order_pct": 0.14,
+      "max_order_pct": 0.16,
       "lane_budget_pct": 0.33,
       "_sizing": "2026-11-27: certainty sized as % of shared bankroll (2.5%/order, 5% ceiling, 30% lane budget), not a fixed .05.",
       "max_margin": 0.15

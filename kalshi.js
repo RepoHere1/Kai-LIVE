@@ -226,7 +226,19 @@ function signedSlot() {
   // not refilled even ~1s later. A read that needs the WHOLE bucket must give it time to be
   // whole again, so signed calls are spaced 2.6s apart. Nothing here is latency-critical:
   // the balance anchors once and is then maintained from booked money events.
-  const GAP = 2600;
+  // 11000ms, not 2600ms (2026-12-05, MEASURED). The bucket is 10 tokens and a /portfolio/balance
+  // costs all 10. Three spaced probes tonight proved its REFILL is only ~0.6-1 token/second, not
+  // the ~10/s the old comment assumed:
+  //     probe 1  200 OK            -> remaining 0
+  //     probe 2  (+5s) 429         -> remaining 5
+  //     probe 3  (+5s) 429         -> remaining 8
+  // So one signed read consumes ~10-12 SECONDS of the whole budget, and spacing calls 2.6s apart
+  // guarantees a 429 on every second call - which trips the breaker, doubles the balance backoff
+  // and leaves LIVE cashless and fail-closed for minutes at a time. That was the whole night's
+  // 429 saga. Sustained capacity is ~5 signed calls a minute, so the gap is now 11s: enough for
+  // the bucket to refill one full read, with the balance read, position reconcile and any order
+  // all sharing it politely.
+  const GAP = 11000;
   const run = async () => {
     const wait = GAP - (Date.now() - signedLastAt);
     if (wait > 0) await new Promise(r => setTimeout(r, wait));

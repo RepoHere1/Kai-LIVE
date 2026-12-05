@@ -177,7 +177,14 @@ function create(deps) {
       // ledger (bootstrap starvation) keeps the conservative ladder.
       const anchored = cashLedger.anchorCash != null;
       if (anchored) bal.backoff_ms = Math.max(60 * 1000, Math.min(bal.backoff_ms || 120 * 1000, 120 * 1000));
-      else bal.backoff_ms = Math.min(1800 * 1000, (bal.backoff_ms || 150 * 1000) * 2);
+      // BACKOFF CEILING (2026-12-05). This escalated 150s -> 300s -> ... -> 1800s (30 MINUTES),
+      // and on a 10-token signed bucket that is catastrophic: one transient 429 keeps the book
+      // cashless for half an hour, and cashless means fail-closed means NO lane can trade at all.
+      // Measured tonight: two 429s left LIVE unable to size anything for over 20 minutes while the
+      // endpoint had long recovered. A 429 here is a token-bucket collision, not an outage - the
+      // bucket refills in ~1s - so the ladder now caps at 120s and keeps probing. Transient stays
+      // cheap; a real outage still costs at most one read every two minutes.
+      else bal.backoff_ms = Math.min(120 * 1000, Math.max(30 * 1000, bal.backoff_ms || 150 * 1000));
       const wait = Math.round(bal.backoff_ms * (0.75 + Math.random() * 0.5));
       bal.not_before = Date.now() + wait;
       setTimeout(() => scheduleBalance(), wait + 250);
@@ -1207,7 +1214,20 @@ function pendingExposure() {
     // Operator escape hatch: ONE forced read bypassing the negative cache
     // exactly once (still single-flight). For "I know Kalshi is healthy,
     // anchor it NOW" moments.
-    syncNow: async () => { bal.not_before = 0; return readBalance(); },
+    // OPERATOR FORCE MUST NOT TRIP ITSELF (2026-12-05). This used to clear the negative cache
+    // unconditionally and then fire a read, so two nudges seconds apart produced two 10-token
+    // reads against a 10-token bucket - the second one 429s, trips the breaker and hands the book
+    // a 20s cooloff plus a doubling backoff. That is the ladder causing the very failure it is
+    // meant to survive. A force now collapses into the scheduled read unless enough time has
+    // actually passed for the bucket to have refilled (4s covers 10 tokens at ~1s refill).
+    syncNow: async () => {
+      const sinceAttempt = bal.attempts && bal.attempts.length
+        ? Date.now() - bal.attempts[bal.attempts.length - 1] : Infinity;
+      if (sinceAttempt < 4000 && bal.at) return bal;      // too soon - the bucket cannot have refilled
+      bal.not_before = 0;
+      if (balTimer) { clearTimeout(balTimer); balTimer = null; }
+      return readBalance();
+    },
     // Shard cash map + ops transfer. Fresh-process REST probes to the portfolio
     // endpoints get tarpitted after rate-limit storms; the server's warm pool
     // does not. Ops transfers run through THIS process.
