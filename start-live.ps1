@@ -12,13 +12,17 @@ $port = 8788
 # an unanchored ledger places nothing). The market cache already serves one entry per series,
 # so 40 tps x 0.25 = 10 req/s is still more than the engine consumes. This is about keeping
 # the SIGNED endpoints reachable, not about slowing trading down.
-# FAIR SHARE OF A MEASURED BUDGET (2026-12-04). The account refills ~17.6 read tokens/s
-# (proved by this key's own 429 headers: x-ratelimit-cost=50, x-ratelimit-reset=2.84), and
-# BOTH books draw on it. DRY was pacing at 15 t/s and LIVE's /portfolio/balance read came
-# back HTTP 429 with the cash twelve minutes stale - the paper book was starving the book
-# that spends real money. 32 x 0.25 = 8 t/s here and 8 t/s for DRY = 16 of ~17.6, so LIVE
-# always has room to read its own balance. BUCKET 240 keeps the cap at 60 tokens, which is
-# one whole 50-token ladder read - a smaller bucket can never issue one at all.
+# FAIR SHARE (2026-12-04 22:2x) - and the bucket that actually limits this book.
+#
+# TWO BUCKETS, NOT ONE:
+#   (a) PORTFOLIO bucket: limit 10, cost 10 per signed /portfolio/* read, reset ~0.5s,
+#       PER ACCOUNT. This is what makes /portfolio/balance 429 here. It is the scarce one,
+#       and the fix is 2.6s spacing plus backoff - NOT a bigger read rate, and NOT starving
+#       DRY (the paper book is quarantined from /portfolio and never touches this bucket).
+#   (b) MARKET/READ bucket: limit 600, cost 50 per filtered /markets ladder, ~17.6 t/s,
+#       shared with DRY.
+# So: 8 t/s here (32 x 0.25) and 8 for DRY = 16 of ~17.6 read tokens/s. BUCKET 240 keeps
+# the cap at 60 tokens, one whole 50-token ladder read.
 $env:KAI_KALSHI_TPS = '32'
 $env:KAI_KALSHI_BUCKET = '240'
 
