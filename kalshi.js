@@ -220,6 +220,9 @@ const RATE_BREAKER = {
 // so balance / positions / orders never collide inside one refill window.
 let signedBusy = Promise.resolve();
 let signedLastAt = 0;
+// Ring buffer of signed calls for the forensics endpoint (see raw()).
+const SIGNED_CALLS = [];
+
 function signedSlot() {
   // 2600ms, not 1100ms. Measured: a /portfolio/balance costs 10 tokens against a 10-token
   // bucket, and after a neighbouring signed call the bucket reads remaining:3 - i.e. it had
@@ -265,7 +268,18 @@ async function raw(acctName, method, route, opts) {
   // healthy (a hand-made signed probe returned 200 with the real balance).
   // This gate spaces signed calls 1.1s apart. It costs nothing when the book is quiet and it
   // is the difference between "cash unknown" and "cash known" when it is busy.
-  if (!isPublicRoute) await signedSlot();
+  if (!isPublicRoute) {
+    // SIGNED-CALL FORENSICS (2026-12-05). Something consumes this key's 10-token bucket faster
+    // than the ~1/s refill, and buying more keys to outrun an unknown consumer is covering a leak
+    // with a bigger tank. Every signed call is now recorded with its route and how long it waited
+    // for the slot, so /api/ops/signed names the thief instead of leaving it to inference.
+    const _t0 = Date.now();
+    await signedSlot();
+    try {
+      SIGNED_CALLS.push({ at: Date.now(), route: String(route).split('?')[0], wait_ms: Date.now() - _t0, acct: acctName });
+      if (SIGNED_CALLS.length > 500) SIGNED_CALLS.shift();
+    } catch (e) { }
+  }
   const query = Object.assign({}, opts.query || {});
   const qs = Object.keys(query).length ? '?' + new URLSearchParams(query).toString() : '';
   const url = acct.base + route + qs;
@@ -534,4 +548,28 @@ async function markets(series, limit) {
   return get('/markets', { query: { limit: limit || 5, status: 'open', series_ticker: series }, ttlMs: 1500 });
 }
 
-module.exports = { loadEnv, ENV, ENV_SOURCES, accounts, sign, raw, get, post, LIVE_BASE, DEMO_BASE, cache, markets, getCacheStats, clearCache, warmCache, placeOrderV2, cancelOrderV2, getOrder, transferBetweenShards, refreshAgent, agentActive: () => !!kalshiAgent, RATE_BREAKER };
+// Signed-call accounting: counts per route over a rolling window, plus the last few calls and how
+// long each waited for its slot. Uses only the ring buffer, so it costs nothing to ask.
+function signedStats(windowMs) {
+  const w = Number(windowMs) > 0 ? Number(windowMs) : 300000;
+  const now = Date.now();
+  const recent = SIGNED_CALLS.filter(c => now - c.at <= w);
+  const byRoute = {};
+  for (const c of recent) {
+    const b = byRoute[c.route] || (byRoute[c.route] = { route: c.route, n: 0, waits: 0, last_at: 0 });
+    b.n++; b.waits += c.wait_ms; b.last_at = c.at;
+  }
+  const spanMin = Math.max(1, (now - (recent.length ? recent[0].at : now)) / 60000);
+  return {
+    window_sec: Math.round(w / 1000),
+    calls: recent.length,
+    per_min: Number((recent.length / spanMin).toFixed(2)),
+    by_route: Object.values(byRoute)
+      .map(b => ({ route: b.route, n: b.n, per_min: Number((b.n / spanMin).toFixed(2)), avg_wait_ms: Math.round(b.waits / b.n), last_at: new Date(b.last_at).toISOString() }))
+      .sort((a, b) => b.n - a.n),
+    recent: SIGNED_CALLS.slice(-12).map(c => ({ at: new Date(c.at).toISOString(), route: c.route, wait_ms: c.wait_ms })),
+    signed_gap_ms: 11000,
+  };
+}
+
+module.exports = { loadEnv, ENV, ENV_SOURCES, accounts, sign, raw, get, post, LIVE_BASE, DEMO_BASE, cache, markets, getCacheStats, clearCache, warmCache, placeOrderV2, cancelOrderV2, getOrder, transferBetweenShards, refreshAgent, agentActive: () => !!kalshiAgent, RATE_BREAKER, signedStats };

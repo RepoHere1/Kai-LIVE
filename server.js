@@ -3706,6 +3706,7 @@ if (p === '/api/calibration') {
   return json(res, snap);
 }
   if (p === '/api/shards') return json(res, { cash: LO.cash(), shards: LO.shards ? LO.shards() : [] })
+ if (p === '/api/ops/signed') return json(res, kalshi.signedStats(Number(u.searchParams.get('window_ms')) || 300000));
  if (p === '/api/ops/sync-cash' && method === 'POST') {
    // OPERATOR SYNC (2026-11-06 storm kill): ONE forced balance validation -
    // bypasses the negative cache exactly once, still single-flight. Use when
