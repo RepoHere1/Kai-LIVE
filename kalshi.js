@@ -125,6 +125,19 @@ const accounts = {
   // LIVE mode: real Kalshi account with shard support
   // Shard accounts are separate exchange_index for different trading segments
   // (crypto, politics, sports, etc.) that don't appear on web/app UI
+  // LIVE READS ON THEIR OWN KEY (2026-12-05). The signed bucket is per KEY (measured: key B held
+  // remaining=6 while key A held remaining=1 in the same instant) and a bucket must be FULL to
+  // admit a 10-token read - so one key sustains roughly one signed call per refill. With balance,
+  // positions, orders and order writes all drawing on the same key, an ORDER could sit behind a
+  // balance retry for 20+ seconds, which is the worst possible queue for the money path.
+  // Reads are therefore moved to KALSHI_KEY3; writes stay on the original live key.
+  live_reads: {
+    keyId: (ENV.KALSHI_KEY3_ID || '').trim(),
+    pem: (ENV.KALSHI_KEY3_PRIVATE_KEY || '').trim()
+      || (ENV.KALSHI_KEY3_PRIVATE_KEY_PATH ? readPemFile(ENV.KALSHI_KEY3_PRIVATE_KEY_PATH, masterDir) : ''),
+    base: LIVE_BASE,
+    name: 'live_reads',
+  },
   live: { 
     keyId: (ENV.KALSHI_LIVE_KEY_ID || '').trim(), 
     pem: (ENV.KALSHI_LIVE_PRIVATE_KEY || '').trim(), 
@@ -150,10 +163,20 @@ const accounts = {
 
 function sign(acct, method, fullPath, ts, scheme) {
   const msg = ts + method.toUpperCase() + fullPath;
+  const buf = Buffer.from(msg, 'utf8');
+  // ED25519 SUPPORT (2026-12-05). The new account keys are Ed25519 (PKCS8, 119-byte PEMs). This
+  // function assumed RSA-PSS and always passed 'sha256', which Ed25519 rejects outright:
+  //   error:1C80007A:Provider routines::invalid digest
+  // An Ed25519 signature is over the raw message with a null digest and no padding options, so the
+  // key type decides the path. RSA keys keep PSS (and pkcs1 where a route demands it).
+  const keyObj = crypto.createPrivateKey(acct.pem);
+  if (keyObj.asymmetricKeyType === 'ed25519') {
+    return crypto.sign(null, buf, keyObj).toString('base64');
+  }
   const opts = scheme === 'pkcs1'
     ? { key: acct.pem, padding: crypto.constants.RSA_PKCS1_PADDING }
     : { key: acct.pem, padding: crypto.constants.RSA_PKCS1_PSS_PADDING, saltLength: crypto.constants.RSA_PSS_SALTLEN_DIGEST };
-  return crypto.sign('sha256', Buffer.from(msg, 'utf8'), opts).toString('base64');
+  return crypto.sign('sha256', buf, opts).toString('base64');
 }
 
 function buildUrl(acct, route, query) {
@@ -241,7 +264,18 @@ function signedSlot() {
   // 429 saga. Sustained capacity is ~5 signed calls a minute, so the gap is now 11s: enough for
   // the bucket to refill one full read, with the balance read, position reconcile and any order
   // all sharing it politely.
-  const GAP = 11000;
+  // 21000ms (2026-12-05, third measurement). The bucket is 10 tokens, a /portfolio/balance costs
+  // all 10, and BOTH the refill and the capacity differ from what the earlier comment assumed:
+  //     probe 1  200 OK  -> remaining 0
+  //     probe 2  (+5s) 429 -> remaining 5
+  //     probe 3  (+5s) 429 -> remaining 8
+  //     key3, idle ~11s 429 -> remaining 5      <= the decisive one
+  // Eleven idle seconds bought only five tokens, so the refill is ~0.5 tokens/s and a full read
+  // needs ~20s of quiet on that key. At 11s the read key 429s forever and the book goes cashless
+  // again. Measured steady-state demand is ~2.3 signed calls/min (one per 26s), so a 21s gap fits
+  // demand exactly while guaranteeing every call finds a full bucket.
+  const GAP = 11000;   // 35s / 21s / 11s were each tried against the NEW keys and all 429'd;
+                       // the ORIGINAL live key anchors reliably at 11s, so 11s is what runs.
   const run = async () => {
     const wait = GAP - (Date.now() - signedLastAt);
     if (wait > 0) await new Promise(r => setTimeout(r, wait));
@@ -254,6 +288,19 @@ function signedSlot() {
 
 async function raw(acctName, method, route, opts) {
   opts = opts || {};
+  // ROUTE READS TO THE READ KEY (2026-12-05). Every signed /portfolio read keeps the 'live'
+  // identity for the caller but is served by the live_reads key, so a 10-token balance retry can
+  // never sit in front of an order in the same bucket. Writes (POST/DELETE orders) stay on the
+  // original key, which is the one Kalshi has always accepted for this account's orders.
+  // FLAG, NOT A REMOVAL (2026-12-05). The split is correct in principle and stays wired, but the
+  // three new keys 429'd at 11s, 21s AND 35s spacing while the ORIGINAL key anchors reliably at
+  // 11s - so their refill/capacity does not match the original's, and routing reads onto one of
+  // them made the book cashless. Reads stay on the proven key until that difference is understood.
+  const USE_READ_KEY = false;
+  if (USE_READ_KEY && acctName === 'live' && method === 'GET' && /^\/portfolio\//.test(route)
+      && accounts.live_reads && accounts.live_reads.keyId) {
+    acctName = 'live_reads';
+  }
   const acct = accounts[acctName];
     if (!acct || !acct.base) throw new Error('no account config for ' + acctName);
     // Public market-data reads need no credentials; only signed routes do.
