@@ -1,3 +1,33 @@
+## 2026-12-06 06:26Z — LIVE IS TRADING THE $16 (verified at Kalshi, not just in our book)
+
+Answering "did you find a way yet": **yes.** The balance anchor was the whole blocker - LIVE was
+fail-closed (no cash → no size → no order). Last real fill before the fix was `03:45Z`; the book sat
+silent for ~2.5 h while its anchor was lost.
+
+**Exchange-side proof (signed GET /portfolio/positions, independent of our state):**
+```
+MARKET: KXHYPE15M-26DEC060115-15  qty +1  exposure $0.63
+        KXETH15M-26DEC060115-15   qty -1  exposure $0.17   (short = NO)
+EVENT : 6 positions, $0.80 cost      <- the all-no lane books event contracts here
+```
+Those are the 01:15 ET (06:15Z) cycle, opened AFTER the anchor landed at 06:10Z. Cash $15.0359,
+equity $15.8359, `no_lanes_enabled: true`.
+
+**A second, separate gate was lying.** `superbrain_go` read `gate.ready && shard0.balance >= 3` - it
+asked "is SHARD 0 funded?" while the money sat on shard 2 (`0:$0.36, 2:$14.68`), so the all-no lane
+stayed disarmed with $15 in the account. Fixed to judge TOTAL cash across shards (falling back to the
+anchored cash when the shard map has not been read). After restart: `go=True shards=[0:0.36,1:0.00,
+2:14.68,3:0.00]`. Pre-registered `live-shard-total-go-2026-12-05`. Same bug class as the per-shard
+`usable` refusals ("insufficient live cash for shard 2 ($-0.10 usable)") already fixed in certainty.
+
+**Probe lesson (again):** my first positions probe reported "0 non-zero" because it read
+`position`/`quantity`, while this API returns `position_fp` / `market_exposure_dollars` - and event
+contracts live under `event_positions`, not `market_positions`. Absence in the wrong field is not
+absence. The corrected probe reports market + event sides separately.
+
+**Real-money record so far** (all NO, 1 contract each, from the ledger): +0.71, +0.21, -0.66, -0.61,
+-0.40, +0.25, +0.19, -0.45 ... 399 closed trades, 44.6% wr, today 11 trades / -$0.70.
+
 ## 2026-12-06 ~06:25Z — LIVE balance ANCHORED ($15.8359). Three stacked causes, all measured.
 
 **Symptom.** `live_balance` empty forever → LIVE fail-closed, places nothing. Error string moved from
