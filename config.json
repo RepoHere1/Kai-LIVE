@@ -124,10 +124,10 @@
   "scanner_anti_stack": 8,
   "scanner_cluster_cap": 20,
   "shadow_band": {
-   "_comment": "2026-11-28 (operator: 'wire your shadow band in'): hard entry gate from the /api/shadow expectancy scoreboard. A (side, 5c price band) cell with >= min_n settled rows and expectancy <= min_cents is REFUSED everywhere (lanes + every scanner booking). Proven non-payers refused: 0.90 NO -2.38c (n=164), 0.50 NO -2.90c (n=765), 0.30 NO -1.5c (n=92), 0.65 YES -1.65c (n=348). Proven payers pass: 0.65 NO +4.43c, 0.85 NO +3.95c, 0.55 YES +5.34c. Fail-open while the cache is cold.",
-   "enabled": false,
+   "enabled": true,
    "min_n": 20,
-   "min_cents": 0
+   "min_cents": 0,
+   "_comment": "2026-11-28 (operator: 'wire your shadow band in'): hard entry gate from the /api/shadow expectancy scoreboard. A (side, 5c price band) cell with >= min_n settled rows and expectancy <= min_cents is REFUSED everywhere (lanes + every scanner booking). Proven non-payers refused: 0.90 NO -2.38c (n=164), 0.50 NO -2.90c (n=765), 0.30 NO -1.5c (n=92), 0.65 YES -1.65c (n=348). Proven payers pass: 0.65 NO +4.43c, 0.85 NO +3.95c, 0.55 YES +5.34c. Fail-open while the cache is cold."
   },
   "taker_min_edge": 0.001,
   "whales": {
@@ -135,13 +135,12 @@
   },
   "tiny_max_pct": 0.3,
   "yes_min_edge": 0,
-  "rehab_dna_enforce": false,
+  "rehab_dna_enforce": true,
   "all_no_live": true,
   "cash_trust_stale_min": 30,
   "learn_enabled": true
  },
  "trading_hours": {
-  "_comment": "2026-11-15 ported from Mirror (docs only - the law lives in state.runtime.trading_hours): h8/h9 hole (h9 0 pct wr minus 15.25 n=20, h8 33 pct minus 4.87 n=21), 21/23 toxic. Good: 13,15,16,20.",
   "blocked_utc": [
    8,
    9,
