@@ -1,1 +1,15 @@
 {"at":"2026-12-04T00:10:52.022Z","id":"full-blast-live-2026-12-03","n":0,"cpt":0,"wr":0,"t":0,"verdict":"insufficient","bar":2,"halves":{"h1":0,"h2":0,"agree":false},"delta_vs_baseline":0}
+{"at":"2026-12-06T03:27:59.829Z","claim":"lottery-engine","n":0,"cpt":0,"t":0,"verdict":"insufficient"}
+{"at":"2026-12-06T03:27:59.948Z","claim":"no-72-90","n":16,"cpt":0.13394999999999999,"t":2.1401470747506712,"verdict":"insufficient"}
+{"at":"2026-12-06T03:28:00.058Z","claim":"cheap-sub-35","n":52,"cpt":0.036648091830649966,"t":0.6354855387813471,"verdict":"unstable"}
+{"at":"2026-12-06T03:28:00.192Z","claim":"sub-4c-edge","n":49,"cpt":-0.02388775510204081,"t":-0.4062190828059961,"verdict":"unstable"}
+{"at":"2026-12-06T03:28:00.332Z","claim":"high-prob-90","n":0,"cpt":0,"t":0,"verdict":"insufficient"}
+{"at":"2026-12-06T03:28:00.436Z","claim":"yes-vs-no","n":72,"cpt":-0.10645972222222219,"t":-2.363394931093956,"verdict":"refute"}
+{"at":"2026-12-06T03:28:00.616Z","claim":"cheap-price-pays","n":163,"cpt":0.018859910852402573,"t":0.5606602227264443,"verdict":"unstable"}
+{"at":"2026-12-06T03:28:00.717Z","claim":"fair70-cheap","n":10,"cpt":0.012580000000000013,"t":0.10250927164233672,"verdict":"insufficient"}
+{"at":"2026-12-06T03:28:00.821Z","claim":"expensive-loses","n":235,"cpt":-0.012178746050533904,"t":-0.48685771757908114,"verdict":"unstable"}
+{"at":"2026-12-06T03:28:00.922Z","claim":"live-calib-above-080","n":47,"cpt":-0.011048936170212766,"t":-0.1822773665850697,"verdict":"unstable"}
+{"at":"2026-12-06T03:28:01.028Z","claim":"live-hour-12-13-loses","n":47,"cpt":-0.14201422030702934,"t":-2.6183434006723125,"verdict":"unstable"}
+{"at":"2026-12-06T03:28:01.123Z","claim":"live-yes-side-loses","n":72,"cpt":-0.10645972222222219,"t":-2.363394931093956,"verdict":"refute"}
+{"at":"2026-12-06T03:28:01.217Z","claim":"live-mid-price-pays","n":131,"cpt":0.05333499913891136,"t":1.3911368869598235,"verdict":"unstable"}
+{"at":"2026-12-06T03:28:01.301Z","claim":"live-55-65-loses","n":122,"cpt":-0.04407040900811391,"t":-1.3109323805893747,"verdict":"leaning"}

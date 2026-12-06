@@ -8,7 +8,15 @@
     "note": "WIN_RATE_1 doctrine, 2026-11-29. Eradicated 2026-12-01 on a later sample. [carried from the DRY register 2026-12-02; verdicts stripped - judge it on LIVE data]",
     "origin": "DRY",
     "opened_at": "2026-12-03T06:58:12.781Z",
-    "verdicts": []
+    "verdicts": [
+      {
+        "at": "2026-12-06T03:27:59.827Z",
+        "n": 0,
+        "cpt": 0,
+        "t": 0,
+        "verdict": "insufficient"
+      }
+    ]
   },
   {
     "id": "no-72-90",
@@ -23,7 +31,15 @@
     "note": "BAND_POLICY forbids this band for the main lanes; the doctrine said it was the money. [carried from the DRY register 2026-12-02; verdicts stripped - judge it on LIVE data]",
     "origin": "DRY",
     "opened_at": "2026-12-03T06:58:12.782Z",
-    "verdicts": []
+    "verdicts": [
+      {
+        "at": "2026-12-06T03:27:59.947Z",
+        "n": 16,
+        "cpt": 0.13394999999999999,
+        "t": 2.1401470747506712,
+        "verdict": "insufficient"
+      }
+    ]
   },
   {
     "id": "cheap-sub-35",
@@ -36,7 +52,15 @@
     "note": "Intuition claim: low win rate must mean negative expectancy. [carried from the DRY register 2026-12-02; verdicts stripped - judge it on LIVE data]",
     "origin": "DRY",
     "opened_at": "2026-12-03T06:58:12.782Z",
-    "verdicts": []
+    "verdicts": [
+      {
+        "at": "2026-12-06T03:28:00.057Z",
+        "n": 52,
+        "cpt": 0.036648091830649966,
+        "t": 0.6354855387813471,
+        "verdict": "unstable"
+      }
+    ]
   },
   {
     "id": "sub-4c-edge",
@@ -49,7 +73,15 @@
     "note": "MY OWN VETO on 2026-12-02. Registered so my logic is judged by the same court as everything else. [carried from the DRY register 2026-12-02; verdicts stripped - judge it on LIVE data]",
     "origin": "DRY",
     "opened_at": "2026-12-03T06:58:12.782Z",
-    "verdicts": []
+    "verdicts": [
+      {
+        "at": "2026-12-06T03:28:00.190Z",
+        "n": 49,
+        "cpt": -0.02388775510204081,
+        "t": -0.4062190828059961,
+        "verdict": "unstable"
+      }
+    ]
   },
   {
     "id": "high-prob-90",
@@ -62,7 +94,15 @@
     "note": "Doctrine claim about the 0.95+ zone. [carried from the DRY register 2026-12-02; verdicts stripped - judge it on LIVE data]",
     "origin": "DRY",
     "opened_at": "2026-12-03T06:58:12.782Z",
-    "verdicts": []
+    "verdicts": [
+      {
+        "at": "2026-12-06T03:28:00.330Z",
+        "n": 0,
+        "cpt": 0,
+        "t": 0,
+        "verdict": "insufficient"
+      }
+    ]
   },
   {
     "id": "yes-vs-no",
@@ -73,7 +113,15 @@
     "note": "Doctrine said YES overall +3.52c/ct beat NO +2.19c - the opposite. Test it. [carried from the DRY register 2026-12-02; verdicts stripped - judge it on LIVE data]",
     "origin": "DRY",
     "opened_at": "2026-12-03T06:58:12.782Z",
-    "verdicts": []
+    "verdicts": [
+      {
+        "at": "2026-12-06T03:28:00.435Z",
+        "n": 72,
+        "cpt": -0.10645972222222219,
+        "t": -2.363394931093956,
+        "verdict": "refute"
+      }
+    ]
   },
   {
     "id": "cheap-price-pays",
@@ -86,7 +134,15 @@
     "note": "2026-12-02 cell analysis: price<=0.49 n=759 +7.93 c/ct t=4.38 halves agree; price>0.49 n=373 -1.74 c/ct (72.1% wr!) - the w>p law. [carried from the DRY register 2026-12-02; verdicts stripped - judge it on LIVE data]",
     "origin": "DRY",
     "opened_at": "2026-12-03T06:58:12.782Z",
-    "verdicts": []
+    "verdicts": [
+      {
+        "at": "2026-12-06T03:28:00.615Z",
+        "n": 163,
+        "cpt": 0.018859910852402573,
+        "t": 0.5606602227264443,
+        "verdict": "unstable"
+      }
+    ]
   },
   {
     "id": "fair70-cheap",
@@ -102,7 +158,15 @@
     "note": "n=211 +11.92 c/ct t=3.52 vs +7.93 for all cheap. This is the one rule worth carrying into LIVE. [carried from the DRY register 2026-12-02; verdicts stripped - judge it on LIVE data]",
     "origin": "DRY",
     "opened_at": "2026-12-03T06:58:12.782Z",
-    "verdicts": []
+    "verdicts": [
+      {
+        "at": "2026-12-06T03:28:00.716Z",
+        "n": 10,
+        "cpt": 0.012580000000000013,
+        "t": 0.10250927164233672,
+        "verdict": "insufficient"
+      }
+    ]
   },
   {
     "id": "expensive-loses",
@@ -115,6 +179,109 @@
     "note": "n=373 -1.74 c/ct t=-0.80. Directly contradicts the idea that loosening max_price to 0.97 is a win. [carried from the DRY register 2026-12-02; verdicts stripped - judge it on LIVE data]",
     "origin": "DRY",
     "opened_at": "2026-12-03T06:58:12.782Z",
-    "verdicts": []
+    "verdicts": [
+      {
+        "at": "2026-12-06T03:28:00.820Z",
+        "n": 235,
+        "cpt": -0.012178746050533904,
+        "t": -0.48685771757908114,
+        "verdict": "unstable"
+      }
+    ]
+  },
+  {
+    "id": "live-calib-above-080",
+    "claim": "LIVE: rows where the model claims fair >= 0.80 underdeliver - claimed 85.9% vs realized 64.9% (gap -21pp), net -4.46 c/ct",
+    "where": {
+      "fair_at_entry": {
+        "gte": 0.8
+      }
+    },
+    "opened_at": "2026-12-06T03:27:57.639Z",
+    "verdicts": [
+      {
+        "at": "2026-12-06T03:28:00.920Z",
+        "n": 47,
+        "cpt": -0.011048936170212766,
+        "t": -0.1822773665850697,
+        "verdict": "unstable"
+      }
+    ]
+  },
+  {
+    "id": "live-hour-12-13-loses",
+    "claim": "LIVE: the 12Z and 13Z hours lose money on this book. Its hour mask was ported from Mirror, calls 13Z 'good' and never blocks 12Z - but 12Z measured -35.48 c/ct t=-3.90 and 13Z -23.89",
+    "where": {
+      "opened": {
+        "matches": "T1[23]:"
+      }
+    },
+    "opened_at": "2026-12-06T03:27:57.727Z",
+    "verdicts": [
+      {
+        "at": "2026-12-06T03:28:01.027Z",
+        "n": 47,
+        "cpt": -0.14201422030702934,
+        "t": -2.6183434006723125,
+        "verdict": "unstable"
+      }
+    ]
+  },
+  {
+    "id": "live-yes-side-loses",
+    "claim": "LIVE: the YES side is negative expectancy on this book (n=35, -16.43 c/ct, t=-2.15) while NO carries it (+7.18, t=+2.09)",
+    "where": {
+      "side": "YES"
+    },
+    "opened_at": "2026-12-06T03:27:57.849Z",
+    "verdicts": [
+      {
+        "at": "2026-12-06T03:28:01.121Z",
+        "n": 72,
+        "cpt": -0.10645972222222219,
+        "t": -2.363394931093956,
+        "verdict": "refute"
+      }
+    ]
+  },
+  {
+    "id": "live-mid-price-pays",
+    "claim": "LIVE: the 0.45-0.55 price band is where the money is (+10.24 c/ct, n=93, t=+2.02)",
+    "where": {
+      "entry_price": {
+        "gte": 0.45,
+        "lt": 0.55
+      }
+    },
+    "opened_at": "2026-12-06T03:27:57.938Z",
+    "verdicts": [
+      {
+        "at": "2026-12-06T03:28:01.215Z",
+        "n": 131,
+        "cpt": 0.05333499913891136,
+        "t": 1.3911368869598235,
+        "verdict": "unstable"
+      }
+    ]
+  },
+  {
+    "id": "live-55-65-loses",
+    "claim": "LIVE: the 0.55-0.65 band loses (-6.20 c/ct, n=40) - the top of the mid range does not pay",
+    "where": {
+      "entry_price": {
+        "gte": 0.55,
+        "lt": 0.65
+      }
+    },
+    "opened_at": "2026-12-06T03:27:58.106Z",
+    "verdicts": [
+      {
+        "at": "2026-12-06T03:28:01.300Z",
+        "n": 122,
+        "cpt": -0.04407040900811391,
+        "t": -1.3109323805893747,
+        "verdict": "leaning"
+      }
+    ]
   }
 ]
