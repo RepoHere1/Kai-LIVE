@@ -437,7 +437,7 @@ async function raw(acctName, method, route, opts) {
     e.status = 429; e.breaker = true;
     throw e;
   }
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < (opts.singleAttempt ? 1 : 4); attempt++) {
     const ts = Math.floor(Date.now() / 1000).toString();
     // 2026-11-04: Kalshi market data (/markets, /series, /events...) is PUBLIC -
     // unsigned GETs return 200 (verified live: 311-597ms). Signing these GETs
@@ -475,7 +475,9 @@ async function raw(acctName, method, route, opts) {
       // TIMEOUT GUARD: a stalled TCP connection used to hang this promise
       // FOREVER (undici has no default body/head timeout). One hung call froze
       // the whole lane tick chain - the 'stale HYPE heartbeat' incident.
-      r = await fetch(url, Object.assign({}, init, { signal: AbortSignal.timeout(15000) }));
+      // PER-CALL TIMEOUT (2026-12-05): opts.timeoutMs lets a caller that must settle quickly (the
+      // balance read) ask for a different socket budget instead of inheriting 15s x 4 attempts.
+      r = await fetch(url, Object.assign({}, init, { signal: AbortSignal.timeout(Math.max(2000, Number(opts.timeoutMs) || 15000)) }));
     } catch (e) {
       // POOL-ROT VACCINE: a network failure means the pooled sockets may be
       // dead. Rebuild the pool and RETRY (bounded by the attempt loop) instead

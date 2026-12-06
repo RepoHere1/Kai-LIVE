@@ -81,5 +81,31 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "live-balance-once-2026-12-05",
+    "opened_at": "2026-12-06T05:43:57.386Z",
+    "registered_at": "2026-12-06T05:43:57.829Z",
+    "hypothesis": "One 30s balance attempt anchors cash more often than four 15s retries. The measured failure was \"balance read timed out after 110s\" while the endpoint was only slow: the retry ladder re-paid the pacer four times and could not finish inside the race, so the book burned the whole window and still had no cash to size with.",
+    "expect": "up",
+    "knobs": {
+      "balance_attempts": "4->1",
+      "balance_fetch_timeout": "15s->30s",
+      "balance_race": "110s->35s"
+    },
+    "before": {
+      "balance_attempts": "4",
+      "balance_fetch_timeout": "15s",
+      "balance_race": "110s"
+    },
+    "note": "READS ONLY - never touches order placement. Fail-closed is unchanged: no successful read means no cash, and no cash means no order. A single attempt also spends less of the shared signed bucket (one signed call instead of up to four).",
+    "baseline": {
+      "n": 213,
+      "cpt": 0.03981032863849765,
+      "wr": 53.990610328638496,
+      "t": 1.2344837654687186
+    },
+    "status": "open",
+    "evals": []
   }
 ]

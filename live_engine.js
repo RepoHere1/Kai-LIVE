@@ -137,9 +137,16 @@ function create(deps) {
       // anchored (balance tile '-'). 75s covered 4x15s on paper but the real
       // failure path (abort + refreshAgent().close() draining dead sockets
       // per attempt) blew past it on boot 161 - 110s = ladder + pool-rebuild slack.
+      // SINGLE-ATTEMPT BALANCE READ (2026-12-05, operator: "say the word"). Measured failure
+      // mode: `balance read timed out after 110s` - raw()'s 4 x 15s ladder plus the signed slot
+      // and pool rebuilds cannot finish inside the 110s race when the endpoint is merely slow, so
+      // the book burned the whole window and still had no cash. The retries were paying the pacer
+      // four times to re-learn that the wire was slow. One attempt, one 30s socket budget, and a
+      // 35s race: if it lands, cash is anchored; if it does not, the book stays fail-closed and the
+      // backoff ladder takes over - exactly the same safety, without the 110s of theatre.
       const b = await Promise.race([
-        kalshi.raw('live', 'GET', '/portfolio/balance', { noRetry429: true }),
-        new Promise((_, rej) => { const t = setTimeout(() => rej(new Error('balance read timed out after 110s')), 110000); if (t.unref) t.unref(); }),
+        kalshi.raw('live', 'GET', '/portfolio/balance', { noRetry429: true, singleAttempt: true, timeoutMs: 30000 }),
+        new Promise((_, rej) => { const t = setTimeout(() => rej(new Error('balance read timed out after 35s (single attempt, 30s socket)')), 35000); if (t.unref) t.unref(); }),
       ]);
       const dollars = num(b.balance_dollars);
       const cents = num(b.balance);
