@@ -1,0 +1,19 @@
+# Operator certainty trades — what each result taught us
+
+Written by `C:\kai-rename\certainty-runner.js` after every settlement. The runner READS this
+file back: `min_cushion_pct_required` is a live input to the next pick.
+
+## Current settings
+- stake now: **$2** ($2 + floor((cash − baseline)/$10), capped $5 / 25% cash)
+- baseline cash: $16.5159
+- minimum cushion for the next pick: **1%**
+- running P&L across these operator trades: **$0.02** (1 settled)
+
+## Results
+| # | at | market | side | px | qty | stake | cushion | left | result | pnl |
+|---|----|--------|------|----|-----|-------|---------|------|--------|-----|
+| 1 | 07:01:40 | KXBTCD-26DEC0602-T42799.99 | YES | 0.99 | 2 | $2 | 2.57% | 29m | yes | +0.02 |
+
+## Lesson from this trade
+- **WON.** A 0.99 rung with 2.57% of cushion held. Profit was only $0.02 on $1.98 risked — the payoff is 99:1 against, so this class only pays if the true tail is thinner than the price implies.
+- Selection rule in force: highest ask → real ask depth ≥ contracts → largest cushion from strike; depth-0 rungs are un-buyable under IOC and are skipped.

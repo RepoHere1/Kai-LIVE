@@ -1,0 +1,31 @@
+{
+ "updated_at": "2026-12-06T07:01:40.188Z",
+ "stake_now": 2,
+ "stake_formula": "stake = $2 + floor((cash - baseline)/$10), capped at $5 and 25% of cash",
+ "baseline_cash": 16.5159,
+ "min_cushion_pct_required": 1,
+ "total_pnl": 0.02,
+ "trades": [
+  {
+   "n": 1,
+   "at": "2026-12-06T07:01:40.187Z",
+   "ticker": "KXBTCD-26DEC0602-T42799.99",
+   "side": "YES",
+   "price": 0.99,
+   "qty": 2,
+   "stake": 2,
+   "cushion_pct": 2.569,
+   "minutes_left": 29,
+   "result": "yes",
+   "won": true,
+   "pnl": 0.02
+  }
+ ],
+ "by_price": {
+  "0.99": {
+   "n": 1,
+   "wins": 1,
+   "pnl": 0.02
+  }
+ }
+}

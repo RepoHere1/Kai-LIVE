@@ -129,5 +129,28 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "live-certainty-2-2026-12-06",
+    "opened_at": "2026-12-06T06:33:05.394Z",
+    "registered_at": "2026-12-06T06:33:05.452Z",
+    "hypothesis": "Buying the MOST CERTAIN side on Kalshi (highest ask, real depth, largest cushion from strike) is worth doing with real money even at 0.99, because the cushion is many sigma away. Test trade: YES KXBTCD-26DEC0602-T42799.99 @0.99 x2 ($1.98) with BTC $1,121 (2.55%) above strike and 29 min left.",
+    "expect": "up",
+    "knobs": {
+      "strategy": "operator_certainty",
+      "price": "0.99",
+      "cushion": "2.55pct",
+      "horizon": "29min"
+    },
+    "before": {},
+    "note": "EV analysis at entry (1-min Coinbase vol, 350 bars): per-min sigma 0.1404%, 29-min sigma 0.756%, cushion 2.553% = 3.63 sigma. P(win) under normal = 99.986% -> EV +$0.0197; t(df=30) +$0.0190; t(df=5) +$0.0049; t(df=3) -$0.0160. So the sign of the EV is decided ENTIRELY by tail shape, which 350 bars cannot measure. Payoff is 99:1 against (win $0.02, lose $1.98).",
+    "baseline": {
+      "n": 215,
+      "cpt": 0.04088186046511628,
+      "wr": 53.95348837209303,
+      "t": 1.2764183443014765
+    },
+    "status": "open",
+    "evals": []
   }
 ]
