@@ -728,7 +728,96 @@ function pendingExposure() {
    // This means if balance drops (from fills/losses), the NEXT entry gets smaller automatically.
    // No entry ever proceeds without real-time awareness of available cash.
    // ---- entries -------------------------------------------------------------------------------
-   async function openEntry(lane, q, side, price, fair, edge, sigma, opts) {
+   // ---- OPERATOR CERTAINTY TRADE (2026-12-06) --------------------------------------------------
+  // ONE real-money buy, hard-capped, for the "most certain win on Kalshi" experiment. It
+  // deliberately does NOT run openEntry's signal gates (edge law, price band, hold rule,
+  // min_edge): those exist to stop the STRATEGIES taking bad bets, and by construction they refuse
+  // a 0.99 near-lock (edge 0 < min_edge) - which is exactly the trade being asked for. Everything
+  // about not losing money by accident still applies: the order goes through kalshi.placeOrderV2
+  // (pacer + 429 breaker + single-writer), the price must be a LIVE ask from the exchange, qty is
+  // floor(dollars/ask) with cost re-checked against anchored cash, the shard is funded first, the
+  // fills are booked through syncEntry so the ledger and settlement path treat it like any lane,
+  // and the dollar cap is a CONSTANT here - never accepted from the request body.
+  const OPERATOR_MAX_DOLLARS = 5;
+  const OPERATOR_MAX_PCT = 0.25;
+  async function operatorEntry(req) {
+    const ticker = String((req && req.ticker) || '').trim().toUpperCase();
+    const side = String((req && req.side) || '').toUpperCase();
+    const dollars = Number(req && req.dollars);
+    const note = String((req && req.note) || 'operator certainty').slice(0, 120);
+    if (!/^[A-Z0-9._-]{4,80}$/.test(ticker)) return { ok: false, error: 'bad ticker' };
+    if (side !== 'YES' && side !== 'NO') return { ok: false, error: 'bad side' };
+    if (!Number.isFinite(dollars) || dollars <= 0 || dollars > OPERATOR_MAX_DOLLARS) {
+      return { ok: false, error: 'dollars must be >0 and <= $' + OPERATOR_MAX_DOLLARS };
+    }
+    const cash = totalCashAcrossShards(bal.cash);
+    if (!(cash > 0)) return { ok: false, error: 'no anchored cash - fail-closed' };
+    if (dollars > cash * OPERATOR_MAX_PCT) {
+      return { ok: false, error: '$' + dollars + ' exceeds ' + Math.round(OPERATOR_MAX_PCT * 100) + '% of cash $' + cash.toFixed(2) };
+    }
+    const gq = await kalshi.get('/markets/' + encodeURIComponent(ticker), { ttlMs: 0 });
+    const m = (gq && gq.data && gq.data.market) || null;
+    if (!m) return { ok: false, error: 'market not found: ' + ticker };
+    const askPx = num(side === 'YES' ? m.yes_ask_dollars : m.no_ask_dollars);
+    if (!(askPx > 0 && askPx < 1)) return { ok: false, error: 'no live ' + side + ' ask (got ' + askPx + ')' };
+    const qty = Math.floor((dollars + 1e-9) / askPx);
+    if (qty < 1) return { ok: false, error: '$' + dollars + ' cannot buy one contract at $' + askPx };
+    const cost = Number((qty * askPx).toFixed(2));
+    if (cost > cash) return { ok: false, error: 'cost $' + cost + ' exceeds cash $' + cash.toFixed(2) };
+    const target = Number.isInteger(m.exchange_index) ? m.exchange_index : -1;
+    const funded = await fundShard(target, cost);
+    if (!funded.ok) return { ok: false, error: 'shard funding: ' + funded.reason };
+    const body = {
+      ticker,
+      client_order_id: crypto.randomUUID(),
+      exchange_index: target,
+      side: side === 'YES' ? 'bid' : 'ask',
+      count: qty.toFixed(2),
+      price: (side === 'YES' ? askPx : Number((1 - askPx).toFixed(2))).toFixed(2),
+      time_in_force: 'immediate_or_cancel',
+      post_only: false,
+      self_trade_prevention_type: 'taker_at_cross',
+      subaccount: 0,
+    };
+    let resp = null;
+    try { resp = await kalshi.placeOrderV2(body); }
+    catch (e) {
+      const msg = String(e.message || e).slice(0, 200);
+      log('operator_order_rejected', { ticker, side, askPx, qty, error: msg });
+      return { ok: false, error: 'order rejected: ' + msg };
+    }
+    if (!resp || !resp.order_id) return { ok: false, error: 'no order_id returned' };
+    const rec = {
+      kind: 'entry', status: 'resting', lane: 'operator_certainty', ticker, side, exchange_index: target,
+      order_id: resp.order_id, client_order_id: body.client_order_id,
+      price: askPx, qty, filled: 0, cost_booked: 0, fees_booked: 0,
+      placed_at: isoNow(), ttl_ms: 60000,
+      meta: {
+        title: m.title, series: m.series_ticker || '', fair: askPx, edge: 0,
+        close_time: m.close_time, horizon: 'operator', note,
+        bid_at_entry: num(side === 'YES' ? m.yes_bid_dollars : m.no_bid_dollars), ask_at_entry: askPx,
+        strike: num(m.floor_strike),
+      },
+    };
+    let facts = null;
+    for (let i = 0; i < 12; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      try { const d = await kalshi.getOrder(resp.order_id, target); facts = orderFacts((d && d.order) || d || {}); } catch (e) { }
+      if (facts && facts.filled >= qty) break;
+    }
+    if (facts && facts.filled > 0) await syncEntry(rec, facts.filled, facts.cost, facts.fees);
+    log('operator_certainty_trade', {
+      ticker, side, askPx, qty, cost, order_id: resp.order_id,
+      filled: facts ? facts.filled : 0, filled_cost: facts ? facts.cost : 0, note,
+    });
+    return {
+      ok: true, order_id: resp.order_id, ticker, side, qty, price: askPx, cost_expect: cost,
+      filled: facts ? facts.filled : 0, filled_cost: facts ? facts.cost : 0,
+      close_time: m.close_time, title: m.title, target_shard: target, note,
+    };
+  }
+
+  async function openEntry(lane, q, side, price, fair, edge, sigma, opts) {
     // DOUBLE-FILL GUARD (2026-11-10): KXXRP15M-26OCT310215-15 filled twice 35ms
     // apart on Oct 31 (two all_no entry paths - scanner pass + brain pass - both
     // passed their per-pass busy checks before either position landed in the
@@ -1278,6 +1367,8 @@ function pendingExposure() {
     // call from any read path - it can never await or storm.
     refreshIfStale: async () => { if (cashLedger.anchorCash == null || Date.now() - cashLedger.anchorAt > LEDGER_ANCHOR_REFRESH_MS) scheduleBalance(); },
     refreshSnapshot: readBalance,
+    // Operator certainty trade (real money, hard-capped). See operatorEntry above.
+    operatorEntry: (req) => operatorEntry(req),
     balanceSource: () => bal.source || null,
     // CASH LEDGER surface: what the engine believes, how it knows, and when
     // the next REST validation may fire. All memory - zero network.

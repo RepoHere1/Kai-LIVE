@@ -3619,6 +3619,24 @@ if (p === '/api/calibration') {
    // slot wait. Compare `per_minute` against a 429 to answer "is this us?" - AWAKEN-Kai-LIVE §9.
    return json(res, kalshi.getSignedLog(Number(u.searchParams.get('window_ms') || 600000)));
  }
+ if (p === '/api/ops/manual-live-trade' && method === 'POST') {
+   // OPERATOR CERTAINTY TRADE (2026-12-06): one REAL-money buy, sized by the operator, for the
+   // "most certain win on Kalshi" experiment. Two locks in front of real money:
+   //   1. the body must carry confirm:"REAL_MONEY" - a typo cannot spend anything;
+   //   2. the engine enforces the caps itself (dollars <= $5 constant, <= 25% of anchored cash,
+   //      live ask only, qty = floor(dollars/ask), shard funded first) - the request can never
+   //      raise its own limit, and every fill is booked through the normal syncEntry path so the
+   //      ledger, exit law and settlement treat it like any other lane.
+   const b = await readBody(req);
+   if (!b || b.confirm !== 'REAL_MONEY') return json(res, { error: 'refused: body must include confirm:"REAL_MONEY"' }, 400);
+   if (!LO.operatorEntry) return json(res, { error: 'operatorEntry not available in this build' }, 500);
+   try {
+     const r = await LO.operatorEntry(b);
+     return json(res, r, r && r.ok ? 200 : 400);
+   } catch (e) {
+     return json(res, { ok: false, error: String(e.message || e) }, 500);
+   }
+ }
  if (p === '/api/ops/sync-cash' && method === 'POST') {
    // OPERATOR SYNC (2026-11-06 storm kill): ONE forced balance validation -
    // bypasses the negative cache exactly once, still single-flight. Use when
