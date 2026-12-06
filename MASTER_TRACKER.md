@@ -1,3 +1,31 @@
+## 2026-12-06 07:22Z — every operator certainty trade now requires the agent's approval (operator: "I want you genius involved in each of the experimental LIVE trades")
+
+The autonomous picker is gone. `C:\kai-rename\certainty-runner.js` now runs **agent-in-the-loop**:
+
+- It never places on its own. When no position is open it builds `C:\kai-rename\pending-trade.json`
+  (a dossier: vol regime, cash, stake available, every qualifying candidate, the recommended one with
+  z-score, P(win) under normal *and* t3 tails, EV under both) and then **waits**.
+- It trades only when `C:\kai-rename\approve.json` appears, written by the agent:
+  `{action:"trade",dollars:N}` or `{action:"skip",reason:"..."}`, optionally overriding ticker/side.
+  No file = no trade, so an unattended machine can never spend real money on a rule alone.
+- The dossier is abandoned if the market falls inside the 8-minute floor, and rescannd.
+
+**Learning from trade #1 changed the rule.** The 0.99 rung that won (+$0.02) reviewed at 4.67 sigma on
+a CALM tape — and still scored only **+$0.0008 per $1** under fat tails. At 0.99 you are paid 1 cent to
+risk 99: the EV is ~zero even when you are almost certainly right. So:
+
+1. **Band stays strict** — candidates must be priced ≥ 0.95 ("most certain", the operator's criterion).
+2. **Ranking inside the band is by fat-tail EV, not by price.** A 0.96 rung at ~5 sigma is worth
+   ~40x a 0.99 rung at the same sigma; maximising probability alone only adds variance.
+3. **Vol-regime gate** (new): 60-minute realised sigma vs the median of rolling 60-minute sigmas.
+   `CALM` → require 3.0 sigma of cushion; `ELEVATED` (>1.35x) → 4.5 sigma; `VIOLENT` (>1.8x) → no
+   trade at all, because then "certainty" is a stale quote, not a fact.
+4. Depth must cover the contracts: measured today, **every 0.99 NO rung had depth 0** and an IOC buy
+   there fills nothing.
+
+Reviewed with `C:\kai-rename\review.js <ticker> <side>`, which prints the same numbers independently of
+the runner — so the dossier and the review can be compared, and a disagreement is visible.
+
 ## 2026-12-06 06:26Z — LIVE IS TRADING THE $16 (verified at Kalshi, not just in our book)
 
 Answering "did you find a way yet": **yes.** The balance anchor was the whole blocker - LIVE was
