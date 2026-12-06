@@ -470,6 +470,21 @@ function balanceDirect(timeoutMs) {
       req.destroy(e);
       finish(reject, e);
     });
+    // HARD KILL (2026-12-06, measured: 12 failed reads in an hour, anchor 20.9 MINUTES stale). The
+    // socket timeout above only fires on socket INACTIVITY - a hung DNS lookup or TCP connect never
+    // reaches that state, so the request sat there until the 135s outer guard and every retry was
+    // wasted. This timer covers every phase (DNS, connect, TLS, headers, body) by destroying the
+    // request outright.
+    const hardKill = setTimeout(() => {
+      const e = new Error('balance hard timeout after ' + (t + 2000) + 'ms (dns/connect/headers)');
+      e.paced = false; e.status = 0;
+      try { req.destroy(e); } catch (x) { }
+      finish(reject, e);
+    }, t + 2000);
+    if (hardKill.unref) hardKill.unref();
+    const origFinish = finish;
+    // make sure the timer never outlives the request
+    req.on('close', () => { try { clearTimeout(hardKill); } catch (x) { } });
     req.on('error', (e) => finish(reject, e));
     req.end();
   });

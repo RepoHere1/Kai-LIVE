@@ -160,7 +160,7 @@ function create(deps) {
             // 30s ceiling, no undici pool to be torn out from under it. The fetch path is kept as a
             // fallback for a build where undici is absent, but this is the read that must land.
             b = (typeof kalshi.balanceDirect === 'function')
-              ? await kalshi.balanceDirect(30000)
+              ? await kalshi.balanceDirect(12000)   // 12s x 4 attempts + gaps = ~60s, well inside the guard
               : await kalshi.raw('live', 'GET', '/portfolio/balance', { noRetry429: true, singleAttempt: true, timeoutMs: 12000, label: 'balance#' + (i + 1) });
           } catch (e) {
             balLastErr = e;
