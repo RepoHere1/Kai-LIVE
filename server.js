@@ -3475,7 +3475,15 @@ async function handle(req, res) {
           const shards = LO.shards ? LO.shards() : [];
           const mu = process.memoryUsage();
           const gate = cs.vaccine_gate || {};
-          const zero = (shards.find((x) => x.exchange_index === 0) || {}).balance || 0;
+          // SHARD-BLIND GATE FIX (2026-12-05): this asked "is shard 0 funded?" while the money sat
+          // on shard 2 - breakdown was 0:0.36, 2:15.31, so superbrain_go stayed false with $15 in
+          // the account and the all-no lane never armed. Same class as the per-shard `usable` bug in
+          // the certainty lane: collateral is judged on the WHOLE account, because the engine can
+          // and does move it between shards. Falls back to the anchored cash when the shard map has
+          // not been read in this process.
+          const shardTotal = (Array.isArray(shards) ? shards : [])
+            .reduce((t, x) => t + (Number(x.balance) || 0), 0);
+          const zero = shardTotal > 0 ? shardTotal : (Number(LO.cash && LO.cash()) || 0);
           const ist = cs.init_status || {};
           return {
             calib: ist.status ? (ist.status + '@' + ist.stage + (ist.inserted != null ? '+' + ist.inserted : '')) : 'off',

@@ -107,5 +107,27 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "live-shard-total-go-2026-12-05",
+    "opened_at": "2026-12-06T06:11:37.618Z",
+    "registered_at": "2026-12-06T06:11:37.733Z",
+    "hypothesis": "The superbrain go-gate asked \"is SHARD 0 funded?\" while the money sat on shard 2 (breakdown 0:$0.36, 2:$14.68). With the gate judged on TOTAL cash across shards, the all-no lane arms with the $15 the account actually holds and LIVE trades again instead of idling with a true balance.",
+    "expect": "up",
+    "knobs": {
+      "superbrain_gate_cash": "shard0_only->total_across_shards"
+    },
+    "before": {
+      "superbrain_go": "gate.ready && shard0.balance >= 3"
+    },
+    "note": "Same bug class as the per-shard `usable` refusals (\"insufficient live cash for shard 2 ($-0.10 usable)\") fixed in the certainty lane: collateral is an ACCOUNT fact, and the engine moves it between shards. Measured: superbrain_go false with cash $15.66 visible in the same payload; after the fix go=True with shards 0:0.36, 2:14.68.",
+    "baseline": {
+      "n": 213,
+      "cpt": 0.03981032863849765,
+      "wr": 53.990610328638496,
+      "t": 1.2344837654687186
+    },
+    "status": "open",
+    "evals": []
   }
 ]
