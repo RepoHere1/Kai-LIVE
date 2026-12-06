@@ -57,7 +57,7 @@
    "max_margin": 0.15
   },
   "take_profit": null,
-  "risk_pct_per_trade": 0.2,
+  "risk_pct_per_trade": 0.1,
   "round_risk_pct": 0.2,
   "conviction_ref_edge": 0.06,
   "conviction_max": 4,
