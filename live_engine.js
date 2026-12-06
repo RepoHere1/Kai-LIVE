@@ -144,9 +144,40 @@ function create(deps) {
       // four times to re-learn that the wire was slow. One attempt, one 30s socket budget, and a
       // 35s race: if it lands, cash is anchored; if it does not, the book stays fail-closed and the
       // backoff ladder takes over - exactly the same safety, without the 110s of theatre.
-      const b = await Promise.race([
-        kalshi.raw('live', 'GET', '/portfolio/balance', { noRetry429: true, singleAttempt: true, timeoutMs: 30000 }),
-        new Promise((_, rej) => { const t = setTimeout(() => rej(new Error('balance read timed out after 35s (single attempt, 30s socket)')), 35000); if (t.unref) t.unref(); }),
+      // bound (2026-12-05): 4 attempts x 12s socket + 3 x 1.2s gaps = at most ~52s, and every fetch
+      // carries its own AbortSignal, so the old "stalled body hangs the promise forever" hazard is
+      // closed by construction rather than by a race. The 110s race is gone with it.
+      // OUTER GUARD (2026-12-05): the ladder below can itself stall. Measured on boot 392 - ONE read
+      // never settled and never threw (attempts_last_hour: 1, error: null, next_attempt_in_ms: null)
+      // while cash stayed null for the life of the process, because a stuck balInflight makes
+      // scheduleBalance() return early: no retry, no log, no cash. A race guarantees this function
+      // ALWAYS settles, so the backoff ladder keeps running even if fetch never resolves or aborts.
+      let b = null, balLastErr = null;
+      const balanceLadder = (async () => {
+        for (let i = 0; i < 4 && !b; i++) {
+          try {
+            // DEDICATED TRANSPORT (2026-12-05, operator: "say the word"): its own socket, its own
+            // 30s ceiling, no undici pool to be torn out from under it. The fetch path is kept as a
+            // fallback for a build where undici is absent, but this is the read that must land.
+            b = (typeof kalshi.balanceDirect === 'function')
+              ? await kalshi.balanceDirect(30000)
+              : await kalshi.raw('live', 'GET', '/portfolio/balance', { noRetry429: true, singleAttempt: true, timeoutMs: 12000, label: 'balance#' + (i + 1) });
+          } catch (e) {
+            balLastErr = e;
+            // e.paced is OUR pacer starving, not Kalshi refusing: retrying it just re-queues behind
+            // the same saturation (measured: 4 x 45s = three minutes of a boot hanging on cash).
+            if (e && e.paced) throw e;
+            const is429 = e && (e.status === 429 || /\b429\b/.test(String(e.message)));
+            if (!is429) throw e;         // a real timeout or dead socket: the backoff ladder owns that
+            await new Promise((r) => { const t = setTimeout(r, 1200); if (t.unref) t.unref(); });
+          }
+        }
+        if (!b) throw balLastErr || new Error('balance read failed after 4 attempts');
+        return b;
+      })();
+      b = await Promise.race([
+        balanceLadder,
+        new Promise((_, rej) => { const t = setTimeout(() => rej(new Error('balance read did not settle within 135s (4 x 30s attempts + gaps)')), 135000); if (t.unref) t.unref(); }),
       ]);
       const dollars = num(b.balance_dollars);
       const cents = num(b.balance);
@@ -193,8 +224,25 @@ function create(deps) {
   }
 
   function readBalance() {
-    if (!balInflight) balInflight = readBalanceNow().finally(() => { balInflight = null; });
-    return balInflight;
+    if (balInflight) return balInflight;
+    let settled = false;
+    const wrapped = readBalanceNow().finally(() => {
+      settled = true;
+      if (balInflight === wrapped) balInflight = null;
+    });
+    balInflight = wrapped;
+    // INFLIGHT WATCHDOG (2026-12-05): if the promise is ever settled-never despite the guard above,
+    // abandon it after 90s instead of holding the single-flight slot forever. A stuck slot is worse
+    // than a failed read: the failed read sets bal.error and schedules a retry, the stuck one does
+    // nothing at all - silence for the whole process, which is what hid this bug for hours.
+    const guard = setTimeout(() => {
+      if (!settled) {
+        try { log('live_balance_inflight_abandoned', { after_ms: 90000 }); } catch (e) { }
+        if (balInflight === wrapped) balInflight = null;
+      }
+    }, 90000);
+    if (guard.unref) guard.unref();
+    return wrapped;
   }
 
   // Throttled single-flight validator. Respects the negative-cache deadline

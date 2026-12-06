@@ -1,3 +1,52 @@
+## 2026-12-06 ~06:25Z — LIVE balance ANCHORED ($15.8359). Three stacked causes, all measured.
+
+**Symptom.** `live_balance` empty forever → LIVE fail-closed, places nothing. Error string moved from
+`429 remaining 0` to `balance read timed out after 110s`, then (after the single-attempt change) to
+`429` again, then to silence (`attempts_last_hour: 1`, `error: null`, `next_attempt_in_ms: null`).
+
+**Cause 1 — the 429 was a 1-second race, not a dead bucket.** Standalone signed probe: attempt 1 →
+**429**, attempt 2 one second later → **200**, cash `$15.8359`. Headers: `x-ratelimit-limit: 10`,
+`remaining: 0`, `reset: 1`. The account's signed bucket is TEN tokens with a ONE-SECOND reset, so a
+lost race costs a second, not a cooloff — but `raw()` had "NO in-loop retry, ever" and tripped a
+per-scope breaker instead. `noRetry429` was accepted by `raw()` and **never used**, so the balance
+read could not opt out. Fixed: the balance read neither consults nor trips the breaker
+(`if (!opts.noRetry429) RATE_BREAKER.open(...)`), and retries 429s at 1200 ms spacing.
+
+**Cause 2 — our own pacer starved it.** `PACER` bucket cap = `240 * 0.25` = **60 tokens**; a filtered
+`/markets` read costs **50**. Census: 47 public reads / **1990 tokens** in 3 min vs 7 signed reads /
+70 tokens. Public traffic held the bucket near empty, so the 10-token balance read waited out
+`MAX_WAIT_MS` and threw `paced out`. Fixed: `RESERVE` (default 20, `KAI_KALSHI_RESERVE_TOKENS`) that
+public reads may not eat (clamped to cap so a 50-token read still fires on a full bucket), and a
+`paced out` error is no longer retried as if it were a Kalshi 429 (that alone cost 4 x 45 s = 3 min
+of a boot hanging on cash).
+
+**Cause 3 — the fetch itself never settled.** With the guard removed, one read hung permanently:
+`attempts_last_hour: 1`, no error, no cash, for the life of the process — because a stuck
+`balInflight` makes `scheduleBalance()` return early forever (the exact hazard the 2026-11-04 comment
+warned about, re-exposed by deleting the 110 s race). Contributing mechanism: `refreshAgent()` calls
+`kalshiAgent.close()` whenever ANY other call fails, which can tear down an in-flight balance socket
+without settling its promise. Fixed three ways: a **dedicated transport** (`kalshi.balanceDirect`,
+own `https` socket, `agent:false`, `Connection: close`, own 30 s ceiling, own signing), a 135 s outer
+race so the function can never be settled-never, and an inflight watchdog that abandons a wedged
+promise after 90 s. First attempt at the dedicated transport failed **401
+INCORRECT_API_KEY_SIGNATURE** — Kalshi signs the FULL path (`/trade-api/v2/portfolio/balance`), and
+`raw()` builds it as `'/trade-api/v2' + route`; signing the bare route is rejected. After that fix:
+`bal=[15.8359] err=[] src=[rest]` within 60 s of boot.
+
+**Outage I caused (own it).** While hardening `ops/ps-killer.ps1` I keyed `$allowed` by the raw
+`UInt32` Pid but looked it up with a string, so `ContainsKey` missed and the sweep **executed both
+listeners** (DRY 3056, LIVE 736). Both books were down for ~1 minute until relaunched. Fixed by
+keying every hashtable by string (`"$($_.Pid)"`) with the bug documented in place, plus a boot grace
+(a portless process younger than 8 min is skipped when its book has no listener) and a blindness
+guard (0 rows while ports are owned now logs a WARNING instead of looking like success). Re-tested:
+no decoy → killed 0, books allowed (one as listener, one as booting); decoy → killed 1, books survived.
+
+**Pre-registered:** `live-balance-once-2026-12-05` (LIVE, baseline n=213 / +3.98 c/ct),
+`paper-unsigned-first-2026-12-05` (Mirror, baseline n=2555 / +5.86 c/ct, t=6.28).
+
+**Still open:** `superbrain_go: false` on LIVE (anchored and fail-open on cash, but the go-gate is
+shut); DRY corridor confirmation (0.15/0.99 vs current 0.05/0.60); 14 Mirror / 15 LIVE commits local.
+
 # KAI-MIRROR / KAI-LIVE - MASTER TRACKER
 
 **Last Updated:** 2026-10-29

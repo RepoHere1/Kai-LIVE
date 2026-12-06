@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const https = require('https');   // dedicated balance transport (see balanceDirect) - no undici pool
 
 // POOL-ROT VACCINE (2026-11-05): this machine's TCP stack periodically kills
 // long-lived keep-alive sockets SILENTLY. Node's global fetch (undici) then
@@ -352,6 +353,15 @@ const PACER = {
   buckets: {},     // 'kalshi' | 'demo' -> { tokens, at }
   byRoute: {},
   MAX_WAIT_MS: Math.max(1000, Number(process.env.KAI_KALSHI_MAX_WAIT_MS) || 45000),
+  // RESERVE (2026-12-05, the balance-anchor killer). Measured: cap 60 tokens, a filtered public
+  // /markets read costs 50, and LIVE was issuing ~15 of them a minute (1990 tokens in 3 min) - so
+  // the bucket lived near empty and the 10-token /portfolio/balance read STARVED behind it, waited
+  // out MAX_WAIT_MS, and threw 'paced out'. The book then had no cash to size with while its own
+  // quote traffic hoovered the budget. Public reads now hold back this reserve, so the calls that
+  // decide whether money moves - balance, orders, fills - always find tokens. Clamped to cap so a
+  // 50-token read can still fire on a full bucket (and then leaves the reserve behind).
+  RESERVE: Math.max(0, Number(process.env.KAI_KALSHI_RESERVE_TOKENS) || 20),
+
   waits: 0, overruns: 0, reqs: 0, spent: 0,
   refill() { return this.TPS * this.SAFETY; },
   cap() { return this.BUCKET * this.SAFETY; },
@@ -363,6 +373,10 @@ const PACER = {
   async take(scope, cost) {
     const c = Math.max(1, Number(cost) || 10);
     const bk = this.bucketKey(scope);
+    // Public market data defers to the reserved lane; the signed key scope (balance, orders, fills)
+    // spends freely. See RESERVE above for the measurement that forced this.
+    const isPublic = /\bpublic@/.test(String(scope));
+    const want = isPublic ? Math.min(this.cap(), c + this.RESERVE) : c;
     // Zero-burst cold start: a new bucket begins EMPTY so a boot cannot fire a clump of requests.
     const b = this.buckets[bk] || (this.buckets[bk] = { tokens: 0, at: Date.now() });
     const start = Date.now();
@@ -370,7 +384,7 @@ const PACER = {
       const now = Date.now();
       const add = ((now - b.at) / 1000) * this.refill();
       if (add > 0) { b.tokens = Math.min(this.cap(), b.tokens + add); b.at = now; }
-      if (b.tokens >= c) { b.tokens -= c; this.reqs++; this.spent += c; this.note(bk + ' ' + scope, c); return true; }
+      if (b.tokens >= want) { b.tokens -= c; this.reqs++; this.spent += c; this.note(bk + ' ' + scope, c); return true; }
       if (Date.now() - start > this.MAX_WAIT_MS) {
         this.overruns++;
         const e = new Error('paced out: ' + scope + ' needs ' + c + ' tokens, has ' + b.tokens.toFixed(1) + ' after waiting ' + Math.round((Date.now() - start) / 1000) + 's');
@@ -378,7 +392,7 @@ const PACER = {
         throw e;
       }
       this.waits++;
-      const need = Math.ceil(((c - b.tokens) / this.refill()) * 1000);
+      const need = Math.ceil(((want - b.tokens) / this.refill()) * 1000);
       await new Promise(r => setTimeout(r, Math.max(25, Math.min(need, 250))));
     }
   },
@@ -398,6 +412,70 @@ function endpointCost(method, route) {
   if (method === 'GET' && route === '/markets') return 50;
   return 10;
 }
+
+// DEDICATED BALANCE READ (2026-12-05, operator: "a dedicated single-attempt balance read with a 30s
+// timeout"). Why its own transport instead of the fetch path: the shared undici agent is REBUILT by
+// refreshAgent() whenever any other call fails, and a balance request in flight on that pool at that
+// moment can be torn down without ever settling. Measured twice on boot - attempts_last_hour stuck at
+// 1, error null, cash null for the LIFE of the process, because a stuck single-flight slot makes
+// scheduleBalance() return early forever. This path owns its socket (agent:false, Connection: close),
+// its own 30s ceiling and its own signing, and shares nothing with the pool that churns. It is the
+// same code shape as the standalone probe that returned $15.8359 first try where the engine hung.
+function balanceDirect(timeoutMs) {
+  const use = accounts.live;
+  if (!use || !use.keyId || !use.pem) return Promise.reject(new Error('balanceDirect: no live key material'));
+  const t = Math.max(2000, Number(timeoutMs) || 30000);
+  const u = new URL(use.base);
+  const route = '/portfolio/balance';
+  // Kalshi signs the FULL request path, gateway prefix included - raw() uses '/trade-api/v2' + route
+  // (line "const pathNoQuery = ..."). Signing the bare route returns 401 INCORRECT_API_KEY_SIGNATURE.
+  const signedPath = '/trade-api/v2' + route;
+  const ts = Math.floor(Date.now() / 1000).toString();
+  const headers = {
+    'KALSHI-ACCESS-KEY': use.keyId,
+    'KALSHI-ACCESS-SIGNATURE': sign(use, 'GET', signedPath, ts, 'pss'),
+    'KALSHI-ACCESS-TIMESTAMP': ts,
+    'Accept': 'application/json',
+    'Connection': 'close',
+  };
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const finish = (fn, arg) => { if (!done) { done = true; fn(arg); } };
+    const req = https.request({
+      host: u.hostname,
+      port: u.port || 443,
+      path: u.pathname.replace(/\/$/, '') + route,
+      method: 'GET',
+      headers,
+      agent: false,          // no pooling, no shared sockets
+    }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { body += c; });
+      res.on('end', () => {
+        let parsed = null;
+        try { parsed = body ? JSON.parse(body) : null; } catch (e) { parsed = { raw: body }; }
+        if (res.statusCode >= 200 && res.statusCode < 300) return finish(resolve, parsed);
+        const err = new Error('HTTP ' + res.statusCode + ' GET ' + route + ' :: ' + String(body).slice(0, 300));
+        err.status = res.statusCode;
+        finish(reject, err);
+      });
+      res.on('error', (e) => finish(reject, e));
+    });
+    // The ceiling that used to be missing: a socket that never answers is aborted at t, and the
+    // promise SETTLES - it can no longer sit in the single-flight slot swallowing every retry.
+    req.setTimeout(t, () => {
+      const e = new Error('balance socket timeout after ' + t + 'ms');
+      e.paced = false; e.status = 0;
+      req.destroy(e);
+      finish(reject, e);
+    });
+    req.on('error', (e) => finish(reject, e));
+    req.end();
+  });
+}
+
+
 
 async function raw(acctName, method, route, opts) {
   opts = opts || {};
@@ -430,8 +508,13 @@ async function raw(acctName, method, route, opts) {
   let lastErr = null;
   // 429 CIRCUIT BREAKER: fail fast while this scope's cooloff runs - no network
   // touch, no throttle slot held. Callers' negative caches absorb the error.
+  // noRetry429 (2026-12-05): the BALANCE read opts out. The signed bucket is 10 tokens with a
+  // 1-SECOND reset, measured directly: attempt 1 returned 429, attempt 2 one second later returned
+  // 200 with the cash. Tripping a breaker on that collision is what kept the money book cashless
+  // for hours - one lost race silenced every later read for the whole cooloff. A single cheap read
+  // is a bad thing to silence a route over, so it neither consults nor trips the breaker.
   const bScope = RATE_BREAKER.scopeFor(acctLabel, method, route);
-  const openB = RATE_BREAKER.isOpen(bScope);
+  const openB = opts.noRetry429 ? null : RATE_BREAKER.isOpen(bScope);
   if (openB) {
     const e = new Error('429 breaker open (' + bScope + '): cooloff ' + Math.ceil((openB.until - Date.now()) / 1000) + 's left (trips ' + openB.trips + ')');
     e.status = 429; e.breaker = true;
@@ -504,7 +587,7 @@ async function raw(acctName, method, route, opts) {
       const raHdr = parseInt(r.headers.get('retry-after') || '', 10);
       const raBody = (parsed && parsed.retry_after != null) ? parseInt(parsed.retry_after, 10) : NaN;
       const raMs = Math.max(0, ((Number.isFinite(raHdr) && raHdr > 0 ? raHdr : (Number.isFinite(raBody) ? raBody : 0)) * 1000));
-      RATE_BREAKER.open(bScope, raMs);
+      if (!opts.noRetry429) RATE_BREAKER.open(bScope, raMs);
       break;
     }
     break;
@@ -706,4 +789,4 @@ async function markets(series, limit) {
   return get('/markets', { query: { limit: limit || 5, status: 'open', series_ticker: series }, ttlMs: 1500 });
 }
 
-module.exports = { loadEnv, ENV, ENV_SOURCES, accounts, sign, raw, get, post, LIVE_BASE, DEMO_BASE, cache, markets, getCacheStats, clearCache, warmCache, placeOrderV2, cancelOrderV2, getOrder, transferBetweenShards, refreshAgent, agentActive: () => !!kalshiAgent, RATE_BREAKER, PACER, getSignedLog, spareKeys: () => SPARE_KEYS.map(k => ({ n: k.n, keyId: String(k.keyId).slice(0, 8) + '...' })), readKeyActive: () => READ_KEY_ACTIVE };
+module.exports = { loadEnv, ENV, ENV_SOURCES, accounts, sign, raw, balanceDirect, get, post, LIVE_BASE, DEMO_BASE, cache, markets, getCacheStats, clearCache, warmCache, placeOrderV2, cancelOrderV2, getOrder, transferBetweenShards, refreshAgent, agentActive: () => !!kalshiAgent, RATE_BREAKER, PACER, getSignedLog, spareKeys: () => SPARE_KEYS.map(k => ({ n: k.n, keyId: String(k.keyId).slice(0, 8) + '...' })), readKeyActive: () => READ_KEY_ACTIVE };
