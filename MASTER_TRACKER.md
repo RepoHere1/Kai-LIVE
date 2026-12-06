@@ -670,6 +670,43 @@ refused with "insufficient live cash for shard N" and the book looked dead.
 `usable` is now `totalCashAcrossShards() - pendingExposure() - CASH_BUFFER`, where the total sums the
 REST shard map and falls back to the cash anchor when no read has landed in-process (the normal state
 
+
+---
+
+## 2026-12-05 (operator) — LIBERATE THE $16: LIVE gets 4x the read budget and a stake that can compound
+
+Operator: *"adj the live book to trade the $16 like it's money to use because it is, liberate LIVE to
+make money starting with this very $16."*
+
+**Token favouritism (in the launcher, measured):** `KAI_KALSHI_TPS 32 -> 48` = **12 t/s** for this
+book, while `start-dry.ps1` was cut `32 -> 12` = **3 t/s**. LIVE is first in the queue 4:1.
+`/api/health` → `pacer.effective_tps = 12`.
+
+**Stake liberation (config.json, pre-registered `live-liberate-16-2026-12-05`, baseline n=213,
++3.98 c/ct, t=1.23):**
+
+```
+max_order_dollars        1 -> 3          (6.1% -> ~18% of a $16.5 book)
+certainty.order_pct   0.025 -> 0.10      ($0.41 -> $1.65 per certainty order)
+certainty.max_order_pct 0.05 -> 0.20     ($0.83 -> $3.31 ceiling)
+```
+
+Why: at `max_order_dollars = 1` a winning one-contract trade pays ~$0.55 and the certainty lane's 2.5%
+sizing ($0.41) was BELOW its own `min_order_dollars` floor of $1.05 - the book was structurally unable
+to size a bet that matters. Every gate, the price corridor, the side bans, the EXIT LAW and the
+certainty qty cap are untouched.
+
+**RISK, stated plainly:** one $3 loss is **18% of the account**, and the measured max drawdown at $1
+sizing ($19.76) already exceeded the whole balance. This book is being asked to compound from $16, so
+size has to be material - but it must be judged on rows settled after 2026-12-06T04:37:55Z, not on
+intent. If it cannot get a balance read, it stays fail-closed and places nothing (correct behaviour).
+
+**Blocker still outside our control:** with 0.2 signed calls/min from this book, the account's
+10-token signed bucket still read `remaining 0` and the balance read 429'd four times in a row. The
+other machine on this key is still spending it (§9). The favouritism protects our share; it cannot
+create budget someone else is consuming. Until that machine is off, LIVE's ability to trade is
+hostage to it, stake size notwithstanding.
+
 ---
 
 ## 2026-12-05 (bug hunt) — TWO REAL BUGS WERE STOPPING TRADING, AND NEITHER WAS A GATE
