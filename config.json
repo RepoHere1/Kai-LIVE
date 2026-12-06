@@ -8,7 +8,7 @@
     "stop_loss": null,
     "max_exposure_pct": 0.99,
     "max_position_pct": 0.95,
-    "max_order_dollars": 1,
+    "max_order_dollars": 3,
     "all_no": {
       "min_entry_price": 0.15,
       "max_no_price": 0.49,
@@ -49,11 +49,11 @@
       "settle_window_sec": 60,
       "require_empirical": false,
       "max_feed_age_ms": 2000,
-      "order_pct": 0.025,
-      "max_order_pct": 0.05,
+      "order_pct": 0.1,
+      "max_order_pct": 0.2,
       "lane_budget_pct": 0.33,
       "min_order_dollars": 1.05,
-      "_sizing": "2026-11-27: certainty sized as % of shared bankroll (2.5%/order, 5% ceiling, 30% lane budget), not a fixed .05. 2026-12-05: THIS engine now honours order_pct/max_order_pct/min_order_dollars (it previously ignored them and used the generic clip).",
+      "_sizing": "2026-11-27: certainty sized as % of shared bankroll (2.5%/order, 5% ceiling, 30% lane budget), not a fixed .05. 2026-12-05: THIS engine now honours order_pct/max_order_pct/min_order_dollars (it previously ignored them and used the generic clip). | 2026-12-05 LIBERATED (operator): order_pct 0.10, max_order_pct 0.20, max_order_dollars 3 - a $16 book must size to compound; pre-registered live-liberate-16-2026-12-05.",
       "max_margin": 0.15
     },
     "take_profit": null,

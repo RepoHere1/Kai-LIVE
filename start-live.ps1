@@ -19,7 +19,17 @@ $port = 8788
 # that spends real money. 32 x 0.25 = 8 t/s here and 8 t/s for DRY = 16 of ~17.6, so LIVE
 # always has room to read its own balance. BUCKET 240 keeps the cap at 60 tokens, which is
 # one whole 50-token ladder read - a smaller bucket can never issue one at all.
-$env:KAI_KALSHI_TPS = '32'
+# FAIR SHARE OF A MEASURED BUDGET (2026-12-04). The account refills ~17.6 read tokens/s
+# (proved by this key's own 429 headers: x-ratelimit-cost=50, x-ratelimit-reset=2.84), and
+# BOTH books draw on it. DRY was pacing at 15 t/s and LIVE's /portfolio/balance read came
+# back HTTP 429 with the cash twelve minutes stale - the paper book was starving the book
+# that spends real money.
+# LIVE-FIRST SPLIT (2026-12-05, operator: "a serious favouritism given to LIVE so tokens spend
+# better there"). The real-money book now takes 48 x 0.25 = 12 t/s and the PAPER book is throttled
+# to 12 x 0.25 = 3 t/s. LIVE outranks DRY 4:1; DRY still scans (a 50-token ladder read every ~17s
+# is plenty for a 15-minute market), but it can no longer queue ahead of money. If a third client
+# (another machine) is on the account, LIVE's share is what protects its balance reads.
+$env:KAI_KALSHI_TPS = '48'
 $env:KAI_KALSHI_BUCKET = '240'
 
 # Kill any existing node on this port
