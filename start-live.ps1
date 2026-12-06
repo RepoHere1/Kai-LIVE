@@ -29,6 +29,11 @@ $port = 8788
 # to 12 x 0.25 = 3 t/s. LIVE outranks DRY 4:1; DRY still scans (a 50-token ladder read every ~17s
 # is plenty for a 15-minute market), but it can no longer queue ahead of money. If a third client
 # (another machine) is on the account, LIVE's share is what protects its balance reads.
+# REVERTED 2026-12-06: 64 was measured and REJECTED. It produced zero extra lane entries (entries
+# stayed at 64) and re-broke LIVE's /portfolio/balance read with persistent 429s, which fail-closes
+# the book. Our pacer rate does NOT set the ceiling here - Kalshi's signed bucket (10 tokens, 1s
+# reset) does, and emitting faster only collides with it. Speed now comes from the 120s market-list
+# TTL and the 0.15-0.80 price band, both of which raise entries per token spent instead of tokens.
 $env:KAI_KALSHI_TPS = '48'
 $env:KAI_KALSHI_BUCKET = '240'
 

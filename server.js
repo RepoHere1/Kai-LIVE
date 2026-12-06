@@ -1544,7 +1544,12 @@ async function marketsForSeries(series, limit) {
   const hit = marketCache.get(series);
   if (hit) {
     const age = Date.now() - hit.at;
-    const ttl = hit.source === 'error' ? 180000 : 45000;
+    // TTL 45s -> 120s (2026-12-06, "speed" pass): each series list is a 50-TOKEN signed read, and
+    // LIVE's lanes were spending the entire budget on list refreshes - measured 444,595 paced-out
+    // skips on btc_updown alone with "needs 50 tokens, has 10". Market LISTS barely change inside a
+    // minute (prices stream over the websocket), so fetching them 2.7x less often converts that
+    // starvation into entries. This is the cheapest throughput win available.
+    const ttl = hit.source === 'error' ? 180000 : 120000;
     // A cached fetch answers the question only if it went at least as deep as this caller asks.
     if (age < ttl && (hit.limit || 5) >= want) return hit;
   }
