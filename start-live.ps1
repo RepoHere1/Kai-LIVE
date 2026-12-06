@@ -51,6 +51,16 @@ if ($existing) {
     }
     Start-Sleep 1
 }
+# PORT-FREE GUARD (2026-12-06). This launch "succeeded" repeatedly today while the old process kept
+# serving, because the parent command was killed before kill+start finished: a 6-hour-stale build
+# answered on 8788 and every fix looked inert. Never start a doomed instance.
+$stillListening = netstat -ano | Select-String ":$port " | Select-String 'LISTENING'
+if ($stillListening) {
+    Write-Host "REFUSING TO START: port $port is still LISTENING after the kill attempt:"
+    $stillListening | ForEach-Object { Write-Host ("  " + $_.Line.Trim()) }
+    Write-Host "Kill the owner explicitly (taskkill /F /PID <pid>) and re-run - a second server dies with EADDRINUSE."
+    exit 1
+}
 
 # Start server with redirected I/O (use separate files for stdout/stderr)
 # 2026-11-07: --max-old-space-size=4096 after LIVE OOMed at the 2GB default cap
