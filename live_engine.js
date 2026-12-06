@@ -168,8 +168,14 @@ function create(deps) {
             // the same saturation (measured: 4 x 45s = three minutes of a boot hanging on cash).
             if (e && e.paced) throw e;
             const is429 = e && (e.status === 429 || /\b429\b/.test(String(e.message)));
-            if (!is429) throw e;         // a real timeout or dead socket: the backoff ladder owns that
-            await new Promise((r) => { const t = setTimeout(r, 1200); if (t.unref) t.unref(); });
+            // header_timestamp_expired (2026-12-06): Kalshi signs a timestamp that goes stale if the
+            // request is slow to leave the box - measured live at 06:20Z on a machine with 0.57 GB of
+            // commit free, where stalls are routine. Clock skew itself is only ~1s. A fresh
+            // timestamp+signature succeeds, so this is retryable, not fatal. Without this the book ate
+            // a 401 and kept sizing on a stale cash anchor.
+            const isStaleTs = e && e.status === 401 && /timestamp_expired/i.test(String(e.message));
+            if (!is429 && !isStaleTs) throw e;   // a real timeout or dead socket: the backoff ladder owns that
+            await new Promise((r) => { const t = setTimeout(r, isStaleTs ? 300 : 1200); if (t.unref) t.unref(); });
           }
         }
         if (!b) throw balLastErr || new Error('balance read failed after 4 attempts');
