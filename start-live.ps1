@@ -62,6 +62,12 @@ Write-Host "Stdout: $outLog"
 Write-Host "Stderr: $errLog"
 $process.Id | Out-File (Join-Path $repo 'server.pid') -Encoding ascii
 
+# SHADOW SWEEP (2026-12-05): same guard as the mirror. The killer lives in the sibling repo's ops.
+# A duplicate LIVE book is the worst case in the system - it would place real orders against a state
+# file another process is also writing - so every LIVE boot sweeps and records the census.
+$pk = Join-Path (Join-Path (Split-Path $repo -Parent) 'Kai-Mirror\ops') 'ps-killer.ps1'
+if (Test-Path $pk) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $pk *> $null }
+
 # Verify it's up
 Start-Sleep 3
 for ($i=0; $i -lt 10; $i++) {
