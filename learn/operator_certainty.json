@@ -1,14 +1,14 @@
 {
- "updated_at": "2026-12-06T08:01:44.207Z",
+ "updated_at": "2026-12-06T14:02:03.894Z",
  "stake_now": 2,
  "stake_formula": "stake = $2 + floor((cash - baseline)/$10), capped at $5 and 25% of cash",
  "baseline_cash": 16.5159,
  "min_cushion_pct_required": 1,
- "total_pnl": 0.04,
+ "total_pnl": 0.14,
  "trades": [
   {
    "n": 1,
-   "at": "2026-12-06T07:01:40.187Z",
+   "at": "2026-12-06T07:01:40.236Z",
    "ticker": "KXBTCD-26DEC0602-T42799.99",
    "side": "YES",
    "price": 0.99,
@@ -22,24 +22,57 @@
   },
   {
    "n": 2,
-   "at": "2026-12-06T08:01:44.092Z",
+   "at": "2026-12-06T08:01:44.380Z",
    "ticker": "KXBTCD-26DEC0603-T42199.99",
    "side": "YES",
    "price": 0.99,
    "qty": 2,
    "stake": 2,
-   "cushion_pct": 3.2358538473587286,
+   "cushion_pct": 3.24,
    "minutes_left": 58,
    "result": "yes",
    "won": true,
    "pnl": 0.02
+  },
+  {
+   "n": 3,
+   "at": "2026-12-06T13:01:55.512Z",
+   "ticker": "KXBTCD-26DEC0608-T43899.99",
+   "side": "YES",
+   "price": 0.99,
+   "qty": 2,
+   "stake": 2,
+   "cushion_pct": 2.225,
+   "minutes_left": 52,
+   "result": "yes",
+   "won": true,
+   "pnl": 0.02
+  },
+  {
+   "n": 4,
+   "at": "2026-12-06T14:02:03.839Z",
+   "ticker": "KXBTCD-26DEC0609-T44999.99",
+   "side": "YES",
+   "price": 0.96,
+   "qty": 2,
+   "stake": 2,
+   "cushion_pct": 2.1487338108297367,
+   "minutes_left": 22,
+   "result": "yes",
+   "won": true,
+   "pnl": 0.08
   }
  ],
  "by_price": {
   "0.99": {
-   "n": 2,
-   "wins": 2,
-   "pnl": 0.04
+   "n": 3,
+   "wins": 3,
+   "pnl": 0.06
+  },
+  "0.96": {
+   "n": 1,
+   "wins": 1,
+   "pnl": 0.08
   }
  }
 }
