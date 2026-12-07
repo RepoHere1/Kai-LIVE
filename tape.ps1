@@ -8,6 +8,30 @@ $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference = 'SilentlyContinue'   # kills the blue "Reading web response" popup
 $Cfg = @{ Tag = 'LIVE'; Port = 8788 }
 
+# BOOTING vs DOWN (2026-12-06). "SERVER DOWN (port refused)" fired four times during a deploy window
+# while the book was actually restarting - SHADOW OPEN lines resumed seconds later, which is only
+# possible from a live server. A refused port means DOWN only if NOTHING is booting. Two independent
+# signals (a node process for THIS repo, or a server log written in the last two minutes) turn it
+# into "STARTING", so the tape stops crying wolf at every deploy.
+function Test-Booting {
+  try {
+    $me = (Get-Item $PSScriptRoot).FullName
+    $p = Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
+         Where-Object { $_.CommandLine -and $_.CommandLine -like "*$me*server.js*" }
+    if ($p) { return $true }
+  } catch { }
+  try {
+    foreach ($n in @('server.log', 'server-out.log')) {
+      $lp = Join-Path $PSScriptRoot $n
+      if (Test-Path $lp) {
+        $age = ((Get-Date) - (Get-Item $lp).LastWriteTime).TotalSeconds
+        if ($age -lt 120) { return $true }
+      }
+    }
+  } catch { }
+  return $false
+}
+
 # WIN COLOR LAW (operator order 2026-11-11): every WIN on this tape - book
 # CLOSE, LANE CLOSE, SHADOW settle - prints GREEN, no exceptions. (This
 # retires the 2026-11-10 true-color orange #FFB900 experiment for shadow WINs;
@@ -454,7 +478,11 @@ while ($true) {
         if (Test-Path (Join-Path $PSScriptRoot 'ops\WATCHDOG_NAP')) {
           Line 'DarkGray' 'SERVER PARKED (port refused, on purpose) - watchdog is asleep; C:\kai-rename\unpark.ps1 to wake it'
         } else {
-          Line 'Magenta' 'SERVER DOWN (port refused) - watchdog should restore within 60s'
+          if (Test-Booting) {
+            Line 'DarkYellow' 'SERVER STARTING (port not bound yet, process alive) - booting, NOT down'
+          } else {
+            Line 'Magenta' 'SERVER DOWN (port refused) - watchdog should restore within 60s'
+          }
         }
       } elseif ($script:lastHttpErr -match '429') {
         Line 'DarkYellow' 'CLIENT THROTTLED (HTTP 429) - the SERVER is up; this poll was rate-limited'
