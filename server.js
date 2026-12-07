@@ -1366,6 +1366,14 @@ const SPOT_PRODUCTS = ['BTC-USD', 'ETH-USD', 'XRP-USD', 'HYPE-USD'];
 const spot = {};      // product -> { price, bid, ask, t, at, source, points:[{t,p}] }
 const spotAge = {};   // product -> ms timestamp of last success
 const marketCache = new Map(); // series -> { at, market, source, error, markets }
+// IN-FLIGHT REQUESTS (2026-12-06, the "no trades at all" bug). The cache above is only written
+// AFTER a fetch resolves, and a queued fetch can take ~100s at the throttle's 2 calls/s
+// (maxConcurrent 3, minIntervalMs 500). Every lane that asked during that window enqueued its OWN
+// copy of the same request; the 200-deep queue overflowed and REJECTED calls ("[throttle] queue full
+// (200) - dropped 251 calls"), so quote_stream.note() never ran, the websocket never subscribed to
+// anything, and every quote aged past MAX_AGE_MS=15s. Measured: LIVE good_pct 5.53%, last_good 390s
+// old, lanes refusing on freshness -> zero entries. One promise per series, shared by all callers.
+const marketInflight = new Map();
 
 for (const p of SPOT_PRODUCTS) spot[p] = { price: null, points: [], source: 'Coinbase Exchange (api.exchange.coinbase.com)', product: p, fresh_ticks: 0, stale_frames: 0, duplicate_frames: 0, rejected: 0 };
 
@@ -1549,23 +1557,39 @@ async function marketsForSeries(series, limit) {
     // skips on btc_updown alone with "needs 50 tokens, has 10". Market LISTS barely change inside a
     // minute (prices stream over the websocket), so fetching them 2.7x less often converts that
     // starvation into entries. This is the cheapest throughput win available.
-    const ttl = hit.source === 'error' ? 180000 : 120000;
+    const ttl = hit.source === 'error' ? (hit.error_kind === 'overflow' ? 5000 : 180000) : 120000;
     // A cached fetch answers the question only if it went at least as deep as this caller asks.
     if (age < ttl && (hit.limit || 5) >= want) return hit;
   }
   const fetchLimit = Math.max(want, (hit && hit.limit) || 0);
+  // ONE fetch per series at a time; concurrent callers await the same promise (see marketInflight).
+  if (marketInflight.has(series)) return marketInflight.get(series);
+  const inflight = (async () => {
+    try {
+      const r = await kalshi.get('/markets', { query: { limit: fetchLimit, status: 'open', series_ticker: series }, ttlMs: 1500 });
+      const ms = ((r.data && r.data.markets) || []).map(quoteFromMarket);
+      quote_stream.note(ms);
+      for (const q of ms) recordFact(quote_stream.apply(q));
+      const out = { at: Date.now(), limit: fetchLimit, markets: ms, source: r.source, host: r.host, ms: r.ms, fetched_at: r.at };
+      marketCache.set(series, out);
+      return out;
+    } catch (e) {
+      const msg = String(e.message || e);
+      // A QUEUE OVERFLOW IS NOT A BAD SERIES (2026-12-06). This used to cache source:'error' for a
+      // flat 180s, so a single throttle rejection ("queue full") blacked out every lane on that
+      // series for three minutes - turning milliseconds of backpressure into a trading outage.
+      // Overflow is marked separately and cached for 5s only, so the next tick simply retries.
+      const overflow = /throttle_overflow|queue full/i.test(msg);
+      const out = { at: Date.now(), limit: fetchLimit, markets: [], source: 'error', error: msg, error_kind: overflow ? 'overflow' : 'hard', ms: null };
+      marketCache.set(series, out);
+      return out;
+    }
+  })();
+  marketInflight.set(series, inflight);
   try {
-    const r = await kalshi.get('/markets', { query: { limit: fetchLimit, status: 'open', series_ticker: series }, ttlMs: 1500 });
-    const ms = ((r.data && r.data.markets) || []).map(quoteFromMarket);
-    quote_stream.note(ms);
-    for (const q of ms) recordFact(quote_stream.apply(q));
-    const out = { at: Date.now(), limit: fetchLimit, markets: ms, source: r.source, host: r.host, ms: r.ms, fetched_at: r.at };
-    marketCache.set(series, out);
-    return out;
-  } catch (e) {
-    const out = { at: Date.now(), limit: fetchLimit, markets: [], source: 'error', error: String(e.message || e), ms: null };
-    marketCache.set(series, out);
-    return out;
+    return await inflight;
+  } finally {
+    marketInflight.delete(series);
   }
 }
 
