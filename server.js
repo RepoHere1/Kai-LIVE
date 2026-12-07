@@ -5293,8 +5293,14 @@ async function boot() {
 
   // REQUEST THROTTLE - protects PC from API overload (initialized after all functions defined)
   const THROTTLE = {
-    maxConcurrent: 3,           // max simultaneous requests
-    minIntervalMs: 500,         // min ms between requests
+    // DRAIN RATE (2026-12-07). Was maxConcurrent 3 / minIntervalMs 500 = 2 calls/s, while the book
+    // legitimately produces market-list reads for 6-10 series plus per-market lookups. Producers
+    // outran the drain and the queue rejected thousands of calls ("dropped 5251 calls"), which is
+    // exactly what starves quote_stream and, under load, kills the process. Kalshi's real ceiling is
+    // enforced by PACER (12 t/s, 60-token bucket) further down, so this throttle only needs to keep
+    // the socket sane - 4/s doubles the drain without touching the exchange limit.
+    maxConcurrent: 4,           // max simultaneous requests
+    minIntervalMs: 250,         // min ms between requests (4/s)
     maxQueue: 200,              // 2026-11-07 OOM LAW: queue is CAPPED. During a
                                 // Kalshi outage producers outrun drain and the old
     queue: [],                  // UNBOUNDED queue pinned every pending scan's whole

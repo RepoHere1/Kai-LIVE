@@ -7,7 +7,7 @@ file back: `min_cushion_pct_required` is a live input to the next pick.
 - stake now: **$4** ($2 + floor((cash − baseline)/$10), capped $5 / 25% cash)
 - baseline cash: $16.5159
 - minimum cushion for the next pick: **1%**
-- running P&L across these operator trades: **$0.5101** (9 settled)
+- running P&L across these operator trades: **$0.5901** (11 settled)
 
 ## Results
 | # | at | market | side | px | qty | stake | cushion | left | result | pnl |
@@ -21,7 +21,9 @@ file back: `min_cushion_pct_required` is a live input to the next pick.
 | 7 | 19:01:46 | KXBTCD-26DEC0614-T45299.99 | YES | 0.99 | 4 | $4 | 2.65% | 57m | yes | +0.04 |
 | 8 | 22:01:13 | KXBTCD-26DEC0617-T43499.99 | YES | 0.99 | 4 | $4 | 6.00% | 173m | yes | +0.04 |
 | 9 | 23:01:07 | KXBTCD-26DEC0618-T45499.99 | YES | 0.91 | 3 | $3.13 | 1.68% | 59m | yes | +0.27 |
+| 10 | 01:02:00 | KXBTCD-26DEC0620-T45299.99 | YES | 0.99 | 4 | $4 | 2.53% | 53m | yes | +0.04 |
+| 11 | 02:01:35 | KXBTCD-26DEC0621-T44999.99 | YES | 0.99 | 4 | $4 | 2.86% | 41m | yes | +0.04 |
 
 ## Lesson from this trade
-- **WON.** A 0.91 rung with 1.68% of cushion held. Profit was only $0.27 on $2.73 risked — the payoff is 10:1 against, so this class only pays if the true tail is thinner than the price implies.
+- **WON.** A 0.99 rung with 2.86% of cushion held. Profit was only $0.04 on $3.96 risked — the payoff is 99:1 against, so this class only pays if the true tail is thinner than the price implies.
 - Selection rule in force: highest ask → real ask depth ≥ contracts → largest cushion from strike; depth-0 rungs are un-buyable under IOC and are skipped.
