@@ -960,9 +960,13 @@ function pendingExposure() {
     // FEED GATE (2026-11-06): a stale spot feed turns every fair value into
     // fiction - the certainty thesis specifically (settlement is priced from
     // live ticks). No fresh tick, no trade.
+    // 3s -> 8s (2026-12-07): the 3s bar was tighter than the spot watchdog's own refill cycle
+    // (15s on a 5s tick), so a flapping Coinbase socket blocked every lane while the feed was being
+    // repaired. The watchdog now backfills at 2.5s, and 8s still refuses a genuinely dead feed -
+    // 8s of drift moves fair value by ~0.05% on these horizons, far below the entry edge.
     if (spotAgeMs && lane && lane.spot) {
       const age = spotAgeMs(lane.spot);
-      if (age != null && age > 3000) {
+      if (age != null && age > 8000) {
         ls.skips++; ls.last_skip = 'spot feed stale ' + Math.round(age / 1000) + 's (' + lane.spot + ')';
         log('spot_stale_refused', { lane: lane.name, ticker: q.ticker, asset: lane.spot, age_ms: age });
         return null;

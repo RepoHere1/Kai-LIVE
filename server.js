@@ -5284,10 +5284,15 @@ async function boot() {
   coinbaseWS.connect();
   // SPOT WATCHDOG (2026-11-06): a product with no fresh tick for 15s is
   // backfilled over REST, and a WebSocket silent for 30s is recycled.
+  // DEAD ZONE FIXED (2026-12-07): the lane feed gate refuses at 3s but this watchdog only backfilled
+  // at 15s on a 5s tick - so whenever the Coinbase socket flapped (1006), spot sat in the 3-15s dead
+  // zone where EVERY lane refused AND nothing refreshed it. Measured: btc_updown "spot feed stale
+  // 14s", xrp_updown 21s, with the book healthy and idle. Now: 2s tick, backfill at 2.5s (Coinbase
+  // REST is free), so a dead WebSocket can never starve the lanes.
   setInterval(() => {
     try {
       const now = Date.now();
-      const stale = SPOT_PRODUCTS.filter((p) => !spot[p].at || now - spot[p].at > 15000);
+      const stale = SPOT_PRODUCTS.filter((p) => !spot[p].at || now - spot[p].at > 2500);
       if (stale.length) { pollSpot(stale).catch(() => {}); }
       if (now - spotWsLastFrame > 30000 && coinbaseWS.ws && coinbaseWS.ws.readyState === 1) {
         console.error('[spot-watchdog] WebSocket silent ' + Math.round((now - spotWsLastFrame) / 1000) + 's, recycling');
@@ -5295,7 +5300,7 @@ async function boot() {
         coinbaseWS.ws.close();
       }
     } catch (e) { }
-  }, 5000);
+  }, 2000);
 
 
   // REQUEST THROTTLE - protects PC from API overload (initialized after all functions defined)

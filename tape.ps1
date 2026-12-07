@@ -32,10 +32,10 @@ function Test-Booting {
   return $false
 }
 
-# WIN COLOR LAW (operator order 2026-11-11): every WIN on this tape - book
-# CLOSE, LANE CLOSE, SHADOW settle - prints GREEN, no exceptions. (This
-# retires the 2026-11-10 true-color orange #FFB900 experiment for shadow WINs;
-# samples.ps1 stays in the repo if a custom shade is ever wanted again.)
+# WIN COLOR LAW (operator order 2026-12-07): GREEN belongs to LIVE MONEY ONLY - book CLOSE and
+# LANE CLOSE. A settled SHADOW never prints green (it is paper): shadow WIN = DarkGray, shadow LOSS =
+# DarkRed, always with the word SHADOW in the text. Supersedes the 2026-11-11 rule that painted every
+# win green and made paper indistinguishable from a real fill.
 
 Write-Host "==== KAI TAPE - LIVE book (trades & shadows live + hourly status, Ctrl+C to stop) ====" -ForegroundColor White
 
@@ -441,16 +441,15 @@ while ($true) {
         if ($e.kind -eq 'SHADOW_OPEN') {
           Line 'DarkMagenta' ("SHADOW OPEN {0} {1} @{2} claimed={3} adj={4} [{5}]  {6}" -f $e.market_id, $e.side, $e.price, $e.claimed, $e.adjusted, $e.strategy, (OutcomeTxt ([pscustomobject]@{ quantity = 1; entry_price = $e.price; cost = $e.price })))
         } else {
-          # OPERATOR SPEC (2026-11-07; color law 2026-11-11): a settled shadow
-          # keeps its full text, but the color IS the verdict - WIN prints
-          # GREEN, exactly like every other win of every kind on this tape
-          # (book CLOSE, LANE CLOSE); LOSS prints white. (Supersedes the
-          # 2026-11-10 true-color orange #FFB900 pick for shadow WINs.) A
-          # settle with no outcome/pnl is a sweep - real labels, never blanks.
+          # COLOUR LAW CHANGED (operator order 2026-12-07: "live money win is green - get rid of
+          # shadow win is green"). GREEN now means ONE thing on this tape: money that actually moved
+          # (book CLOSE, LANE CLOSE). A shadow settles for nothing, so its verdict never borrows the
+          # live colour: a shadow WIN prints DARK GRAY, a shadow LOSS prints DARK RED, and the word
+          # SHADOW stays in the text so it can never be mistaken for a fill.
           $outTxt = if ($e.outcome) { $e.outcome } else { 'SWEPT' }
           $pnlTxt = if ($null -ne $e.pnl) { $e.pnl } else { 'n/a' }
           $shadowTxt = "SHADOW {0} {1} {2} @{3} PnL= {4} [{5}]" -f $outTxt, $e.market_id, $e.side, $e.price, (PnlTxt $pnlTxt), $e.strategy
-          $scol = if ($e.outcome -eq 'WIN') { 'Green' } else { 'White' }
+          $scol = if ($e.outcome -eq 'WIN') { 'DarkGray' } elseif ($e.outcome -eq 'LOSS') { 'DarkRed' } else { 'DarkGray' }
           Line $scol $shadowTxt
         }
       }
