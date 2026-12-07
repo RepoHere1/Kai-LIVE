@@ -26,23 +26,44 @@
 
 const MIN_REPLAY_N = 20;            // matching trades a DNA needs to count as proof
 const MIN_RECENT_N = 10;            // recent-half trades that must also be +EV
+const BLEED_LIVE_EV = -0.15;        // live EV/trade below this: no paper (shadow) revival, ever
 const MIN_PROBATION_N = 15;         // cohort size before cohort EV can halt/graduate
 const DEATH_SPIRAL_LOSSES = 4;      // straight losses on a generation = immediate halt
 const PROBATION_REFUTE_EV = -0.02;  // cohort EV at/below this halts the generation
 const PROBATION_GRADUATE_EV = 0.01; // cohort EV at/above this graduates it
 const GEN_CAP = 5;                  // max retrofits per lane
 const REDIAGNOSE_MS = 60 * 1000;    // retrofit search is rate-limited
-const EDGE_BARS = [0.05, 0.08, 0.10, 0.12, 0.15, 0.18, 0.20, 0.23, 0.26, 0.30];
-const PRICE_BANDS = [[0, 1], [0.15, 0.55], [0.25, 0.65], [0.35, 0.75], [0.45, 0.9]];
+const EDGE_BARS = [0, 0.02, 0.03, 0.05, 0.08, 0.10, 0.12, 0.15, 0.18, 0.20, 0.23, 0.26, 0.30];
+// PRICE BANDS (2026-12-07). The old five coarse cells could not EXPRESS the zones a lane actually
+// wins in, so a profitable band was invisible to the retrofit and the lane was halted for "no DNA
+// replays +EV". Measured on btc_updown's own 38 settled trades: 0.50-0.65 n=21 -20.2c/trade (the
+// whole loss lives here), but 0.40-0.50 n=5 +12.4c and 0.65-0.80 n=9 +6.0c - and no old cell could
+// name either of them. The grid now carries the narrow cells as well, so as the record grows the
+// retrofit can split the toxic middle out instead of averaging it with the winners.
+const PRICE_BANDS = [
+  [0, 1], [0.15, 0.55], [0.25, 0.65], [0.35, 0.75], [0.45, 0.9],
+  [0.20, 0.50], [0.30, 0.50], [0.40, 0.50],
+  [0.55, 0.80], [0.65, 0.80], [0.70, 0.90],
+];
 
 function create(deps) {
   const getTrades = (deps && deps.getTrades) || (() => []);
   const getRecords = (deps && deps.getRecords) || (() => ({})); // live object in runtime state
+  // SETTLED SHADOWS (2026-12-07): the same lane's own decisions, settled against the real Kalshi
+  // result. A halted lane takes no live trades, so without these its record cannot grow and the
+  // halt is permanent by construction. Live results still VETO (see liveOnly in searchDna).
+  const getShadow = (deps && deps.getShadow) || (() => []);
   const log = (deps && deps.log) || (() => {});
   const num = (x) => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
   const closeTs = (t) => String(t.closed_at || t.exit_timestamp || '');
   const evOf = (arr) => (arr.length ? arr.reduce((a, t) => a + num(t.pnl), 0) / arr.length : 0);
   const diagCache = {};
+  // Best +EV cell that still failed a proof bar, so a halt can explain itself (see nearNote()).
+  let lastNear = null;
+  function nearNote() {
+    if (!lastNear) return '';
+    return ' | closest +EV cell edge>=' + lastNear.dna.edge_bar + ' price[' + lastNear.dna.price_min + ',' + lastNear.dna.price_max + '] n=' + lastNear.n + ' ev=' + lastNear.ev + ' (needs n>=' + MIN_REPLAY_N + ')';
+  }
 
   // v1 -> v2 migration: a v1 'hospice' becomes 'halted' (eligible for retrofit).
   function rec(lane) {
@@ -74,6 +95,11 @@ function create(deps) {
     const p = num(t.entry_price);
     return num(t.edge_at_entry) >= dna.edge_bar && p >= dna.price_min && p <= dna.price_max;
   }
+  // Settled shadows for this lane (see getShadow above): paper evidence that can grow while halted.
+  function shadowSet(lane) {
+    const all = getShadow() || [];
+    return all.filter((t) => (t.strategy || 'all_no_markets') === lane);
+  }
   // The trade's OPEN time: a generation is judged only on trades it took itself.
   const openTs = (t) => String(t.opened || t.opened_at || t.entry_timestamp || closeTs(t));
 
@@ -81,23 +107,40 @@ function create(deps) {
   // Grid over (edge_bar, price band). A DNA is adopted only if it is +EV on its
   // matching trades AND +EV on the most recent half of them (out-of-sample
   // guard against the luckiest cell). Failed DNAs are never re-adopted.
-  function searchDna(trades, failedKeys) {
+  function searchDna(trades, failedKeys, liveOnly) {
     const failed = new Set(failedKeys || []);
     const chrono = trades.filter((t) => t.edge_at_entry != null)
       .sort((a, b) => closeTs(a).localeCompare(closeTs(b)));
     const recentStart = chrono.slice(Math.floor(chrono.length / 2));
     let best = null;
+    lastNear = null;
     for (const bar of EDGE_BARS) {
       for (const [pmin, pmax] of PRICE_BANDS) {
         const dna = { edge_bar: bar, price_min: pmin, price_max: pmax };
         if (failed.has(dnaKey(dna))) continue;
         const sub = chrono.filter((t) => matches(t, dna));
+        // DIAGNOSTIC: remember the best +EV cell even when it is still too thin to adopt, so the
+        // halt reason can name it instead of leaving the operator to guess.
+        if (sub.length) {
+          const evNear = evOf(sub);
+          if (evNear > 0 && (!lastNear || evNear > lastNear.ev)) {
+            lastNear = { dna, n: sub.length, ev: Number(evNear.toFixed(4)) };
+          }
+        }
         if (sub.length < MIN_REPLAY_N) continue;
         const ev = evOf(sub);
         if (ev <= 0) continue;
         const recent = recentStart.filter((t) => matches(t, dna));
         const recentEv = evOf(recent);
         if (recent.length < MIN_RECENT_N || recentEv <= 0) continue;
+        // LIVE MUST NOT CONTRADICT (2026-12-07): shadows may PROPOSE a cell, but if the lane has
+        // really traded that cell and lost, the proposal dies here. This is what lets a halted lane
+        // escape a permanent halt on fresh shadow evidence without letting paper resurrect a lane
+        // whose own money says the cell is bad.
+        if (liveOnly && liveOnly.length) {
+          const lv = liveOnly.filter((t) => matches(t, dna));
+          if (lv.length >= 5 && evOf(lv) <= 0) continue;
+        }
         if (!best || ev > best.ev) {
           best = { dna, n: sub.length, ev: Number(ev.toFixed(4)), recent_n: recent.length, recent_ev: Number(recentEv.toFixed(4)) };
         }
@@ -188,19 +231,29 @@ function create(deps) {
       const now = Date.now();
       if (diagCache[lane] && now - diagCache[lane] <= REDIAGNOSE_MS) return verdictOf(lane, r);
       diagCache[lane] = now;
-      r.scope = es.scope;
+      // POOL THE LANE'S OWN SHADOWS (2026-12-07). Live trades keep their scope label; the label now
+      // records that paper evidence was pooled in, so a log line always says what proved it.
+      // NO PAPER RESURRECTION OF A REAL BLEEDER: pooling shadows revived all_no_markets (live
+      // -19c/trade over 186 trades, halted on purpose) on a 28-row paper cell. A lane losing at
+      // least BLEED_LIVE_EV per live trade is not revived on paper at all - btc_updown (-8.8c/trade)
+      // still qualifies, which is the case this pooling was built for.
+      const liveEv = evOf(es.set);
+      const shadows = liveEv > BLEED_LIVE_EV ? shadowSet(lane) : [];
+      const pooled = shadows.length ? es.set.concat(shadows) : es.set;
+      r.scope = es.scope + (shadows.length ? '+shadow' : '');
       if (r.gen >= GEN_CAP) {
         r.status = 'halted';
         r.halt_reason = 'generation cap ' + GEN_CAP + ' reached: no further retrofits';
         return verdictOf(lane, r);
       }
-      const found = searchDna(es.set, r.failed_dnas);
+      // Live evidence (es.set) is passed as the VETO set: a cell the lane really lost in is refused.
+      const found = searchDna(pooled, r.failed_dnas, es.set);
       if (found) {
-        adopt(lane, r, found, es.scope);
+        adopt(lane, r, found, r.scope);
       } else if (r.status !== 'halted') {
-        halt(lane, r, 'no DNA replays +EV out-of-sample (scope ' + es.scope + ', n=' + es.set.length + ')', {});
+        halt(lane, r, 'no DNA replays +EV out-of-sample (scope ' + r.scope + ', n=' + pooled.length + ')' + nearNote(), {});
       } else {
-        r.halt_reason = 'no DNA replays +EV out-of-sample (scope ' + es.scope + ', n=' + es.set.length + ')';
+        r.halt_reason = 'no DNA replays +EV out-of-sample (scope ' + r.scope + ', n=' + pooled.length + ')' + nearNote();
       }
     }
     return verdictOf(lane, r);

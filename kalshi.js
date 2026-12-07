@@ -374,6 +374,9 @@ const PACER = {
   RESERVE: Math.max(0, Number(process.env.KAI_KALSHI_RESERVE_TOKENS) || 20),
 
   waits: 0, overruns: 0, reqs: 0, spent: 0,
+  queue: [],      // arrival-order tickets (see FAIR QUEUE in take())
+  seq: 0,
+  wants: {},      // ticket -> token bar it is waiting for
   refill() { return this.TPS * this.SAFETY; },
   cap() { return this.BUCKET * this.SAFETY; },
   note(label, tokens) { const r = this.byRoute[label] || (this.byRoute[label] = { n: 0, tokens: 0 }); r.n++; r.tokens += tokens; },
@@ -390,21 +393,44 @@ const PACER = {
     const want = isPublic ? Math.min(this.cap(), c + this.RESERVE) : c;
     // Zero-burst cold start: a new bucket begins EMPTY so a boot cannot fire a clump of requests.
     const b = this.buckets[bk] || (this.buckets[bk] = { tokens: 0, at: Date.now() });
+    // FAIR QUEUE (2026-12-07). The bucket used to be a free-for-all: whoever happened to poll when
+    // enough tokens had banked took them. Signed 10-token reads (balance every ~3s, orders, fills)
+    // knocked the bucket down constantly, so a 50-token public read waiting on c+RESERVE could never
+    // reach its bar. Measured on the live book: "paced out: public@... needs 50 tokens, has 32.0
+    // after waiting 45s" - 45 SECONDS of starvation while the account itself was 96% idle (0.3 req/s
+    // against a 15 t/s ceiling). Waiters are now served in arrival order: the head may spend down to
+    // its own bar, and anyone behind it may only spend what is left OVER the head's bar. Waits are
+    // bounded by queue depth instead of letting a trickle of small reads starve a large one forever.
+    const ticket = ++this.seq;
+    this.wants[ticket] = want;
+    this.queue.push(ticket);
     const start = Date.now();
-    for (;;) {
-      const now = Date.now();
-      const add = ((now - b.at) / 1000) * this.refill();
-      if (add > 0) { b.tokens = Math.min(this.cap(), b.tokens + add); b.at = now; }
-      if (b.tokens >= want) { b.tokens -= c; this.reqs++; this.spent += c; this.note(bk + ' ' + scope, c); return true; }
-      if (Date.now() - start > this.MAX_WAIT_MS) {
-        this.overruns++;
-        const e = new Error('paced out: ' + scope + ' needs ' + c + ' tokens, has ' + b.tokens.toFixed(1) + ' after waiting ' + Math.round((Date.now() - start) / 1000) + 's');
-        e.paced = true; e.status = 429;
-        throw e;
+    try {
+      for (;;) {
+        const now = Date.now();
+        const add = ((now - b.at) / 1000) * this.refill();
+        if (add > 0) { b.tokens = Math.min(this.cap(), b.tokens + add); b.at = now; }
+        const head = this.queue[0];
+        const headWant = this.wants[head] || want;
+        if (b.tokens >= want && (head === ticket || (b.tokens - c) >= headWant)) {
+          b.tokens -= c; this.reqs++; this.spent += c; this.note(bk + ' ' + scope, c);
+          return true;
+        }
+        if (Date.now() - start > this.MAX_WAIT_MS) {
+          this.overruns++;
+          const e = new Error('paced out: ' + scope + ' needs ' + c + ' tokens (bar ' + want + '), has '
+            + b.tokens.toFixed(1) + ' after waiting ' + Math.round((Date.now() - start) / 1000) + 's, queue ' + this.queue.length);
+          e.paced = true; e.status = 429;
+          throw e;
+        }
+        this.waits++;
+        const need = Math.ceil(((want - b.tokens) / this.refill()) * 1000);
+        await new Promise(r => setTimeout(r, Math.max(25, Math.min(need, 250))));
       }
-      this.waits++;
-      const need = Math.ceil(((want - b.tokens) / this.refill()) * 1000);
-      await new Promise(r => setTimeout(r, Math.max(25, Math.min(need, 250))));
+    } finally {
+      const i = this.queue.indexOf(ticket);
+      if (i >= 0) this.queue.splice(i, 1);
+      delete this.wants[ticket];
     }
   },
   snapshot() {
@@ -415,7 +441,7 @@ const PACER = {
       hosts[h] = { tokens: Number(Math.min(this.cap(), b.tokens + ((now - b.at) / 1000) * this.refill()).toFixed(1)) };
     }
     const byRoute = Object.entries(this.byRoute).map(([k, v]) => ({ route: k, n: v.n, tokens: v.tokens })).sort((a, b) => b.tokens - a.tokens).slice(0, 8);
-    return { tps: this.TPS, bucket: this.BUCKET, safety: this.SAFETY, effective_tps: Math.round(this.refill()), waits: this.waits, overruns: this.overruns, reqs: this.reqs, spent_tokens: this.spent, by_route: byRoute, hosts };
+    return { tps: this.TPS, bucket: this.BUCKET, safety: this.SAFETY, effective_tps: Math.round(this.refill()), waits: this.waits, overruns: this.overruns, reqs: this.reqs, spent_tokens: this.spent, queue: this.queue.length, by_route: byRoute, hosts };
   },
 };
 // Documented cost: a filtered GET /markets is 50 tokens (x-ratelimit-cost: 50); everything else 10.

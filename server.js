@@ -1166,11 +1166,68 @@ CALIB.init()
 // record grows, capped at 5 generations.
 state.runtime = state.runtime || {};
 if (!state.runtime.rehab) state.runtime.rehab = {};
+// SHADOW EVIDENCE FOR REHAB (2026-12-07). A halted lane takes no live trades, so state.live.closed
+// can never grow - and the rehab law "re-diagnosed as its record grows" could never fire. The halt
+// was therefore PERMANENT BY CONSTRUCTION: btc_updown has sat halted on n=38 forever while its own
+// settled shadows (same lane, same signals, settled against the real Kalshi result) kept landing in
+// the calibration table. Measured on that lane: live n=38 EV -8.8c/trade vs shadows n=64 EV +4.7c,
+// and BOTH records agree on the shape - 0.40-0.50 and 0.60-0.80 positive, 0.30-0.40 and 0.50-0.60
+// toxic. Loaded into memory because rehab runs synchronously inside the alpha gate.
+let SHADOW_EVIDENCE = [];
+async function loadShadowEvidence() {
+  try {
+    const rows = await dbAll("SELECT strategy, side, entry_price, claimed_fair, outcome, ts FROM calibration "
+      + "WHERE source='shadow' AND outcome IN (0,1) AND entry_price > 0 ORDER BY id DESC LIMIT 6000", []);
+    const out = [];
+    for (const r of rows) {
+      const px = Number(r.entry_price);
+      const fair = Number(r.claimed_fair);
+      if (!(px > 0 && px < 1) || !(fair > 0)) continue;
+      const won = Number(r.outcome) === 1;
+      const tsNum = Number(r.ts);
+      let iso = null;
+      try {
+        if (Number.isFinite(tsNum) && tsNum > 1e12) iso = new Date(tsNum).toISOString();
+        else if (typeof r.ts === 'string' && r.ts) iso = new Date(r.ts).toISOString();
+      } catch (e) { iso = null; }
+      out.push({
+        strategy: r.strategy, side: r.side, entry_price: px, fair_at_entry: fair,
+        edge_at_entry: Math.max(0, Number((fair - px).toFixed(6))),
+        pnl: won ? Number((1 - px).toFixed(4)) : Number((-px).toFixed(4)),
+        opened: iso, closed_at: iso, source: 'shadow',
+      });
+    }
+    SHADOW_EVIDENCE = out;
+    try { log('shadow_evidence_loaded', { rows: rows.length, usable: out.length }); } catch (e) { }
+  } catch (e) {
+    try { log('shadow_evidence_failed', { err: String((e && e.message) || e) }); } catch (e2) { }
+  }
+}
+loadShadowEvidence();
+try { setInterval(loadShadowEvidence, 5 * 60 * 1000).unref(); } catch (e) { }
+
 const REHAB = require('./rehab').create({
   getTrades: () => (state.live && state.live.closed) || [],
   getRecords: () => state.runtime.rehab,
+  getShadow: () => SHADOW_EVIDENCE,
   log: (k, o) => { try { log(k, o); } catch (e) {} },
 });
+// BOOT RE-DIAGNOSIS (2026-12-07). evaluate() is otherwise only called when a candidate is REFUTED -
+// and a halted lane almost never produces one, which is the second half of the permanent-halt trap.
+// Now that a halted lane's record grows (settled shadows), give each halted lane one fresh look at
+// boot. ONLY already-halted lanes are touched: a clean or running lane can never be halted here.
+(async () => {
+  try { await loadShadowEvidence(); } catch (e) { }
+  try {
+    const recs = (state.runtime && state.runtime.rehab) || {};
+    let n = 0;
+    for (const lane of Object.keys(recs)) {
+      const rec = recs[lane];
+      if (rec && rec.status === 'halted') { REHAB.evaluate(lane, 'refuted'); n++; }
+    }
+    if (n) log('rehab_boot_rediagnose', { lanes: n, shadow_rows: SHADOW_EVIDENCE.length });
+  } catch (e) { try { log('rehab_boot_rediagnose_failed', { err: String(e && e.message || e) }); } catch (e2) { } }
+})();
 // DNA ENFORCEMENT AT BOOT (2026-12-03): runtime.rehab_dna_enforce=false lets a probation lane
 // trade on its ordinary gates while its record keeps being measured. That is how a lane frozen
 // at 'edge >= 0.2' from a months-old tune gets to prove or disprove itself instead of being
@@ -1652,7 +1709,15 @@ async function activeQuote(lane) {
     const res = await marketsForSeries(series, lane.deep || 8);
     const s = lane.spot ? spot[lane.spot] : null;
     const perSec = s ? perSecondVol(lane.spot, 900) : null;
-    const usable = (res.markets || []).filter(m => m.status !== 'finalized' && m.result === '');
+    // EXPIRED ROWS ARE NOT CANDIDATES (2026-12-07, btc_updown's rollover blackout). Kalshi leaves a
+    // just-closed contract in the status=open list, and the pick landed on it:
+    //   pick_no_fair lane=btc_updown usable=1 sample=[{t:"KXBTC15M-26DEC071430-30", fair:0.5, tau_s:-1}]
+    // fair stays 0.5 (the tau>20 guard fails), the >=60s filter then drops it, and the 15m lane idles
+    // through every rollover while the NEXT contract is already listed. Rows that cannot be traded
+    // are removed before the pick so the selection sees the live contract.
+    const nowMs = Date.now();
+    const usable = (res.markets || []).filter(m => m.status !== 'finalized' && m.result === ''
+      && m.close_time && (new Date(m.close_time).getTime() - nowMs) > 0);
     // INSTRUMENTATION (2026-12-07, log-only). This branch used to `continue` silently, so a whole
     // class of refusals surfaced as the generic "no coherent open market" and cost hours of guessing.
     if (!usable.length) {
