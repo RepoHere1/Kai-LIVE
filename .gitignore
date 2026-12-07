@@ -58,3 +58,5 @@ trading.db.dedupe-backup-*
 
 # machine-local supervisor nap marker (C:\kai-rename\park.ps1) - never commit
 ops/WATCHDOG_NAP
+# runtime guard lock
+ops/live-guard.lock
