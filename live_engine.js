@@ -1238,10 +1238,14 @@ function pendingExposure() {
     // throwing the candidate away lost 35 would-be entries. One retry, one tick inside, same order.
     let sendPx = px;
     for (let attempt = 0; ; attempt++) {
+      // FRESH client_order_id ON EVERY ATTEMPT (2026-12-07). Reusing it made the retry a duplicate:
+      // Kalshi answered HTTP 409 and the candidate died anyway. Also note px is CONST (it is the
+      // sizing price) - the executed price is sendPx, and assigning px threw "Assignment to constant
+      // variable" AFTER the order had already been accepted, which orphaned a live order.
+      body.client_order_id = crypto.randomUUID();
       body.price = (side === 'YES' ? sendPx : Number((1 - sendPx).toFixed(2))).toFixed(2);
       try {
         resp = await kalshi.placeOrderV2(body);
-        px = sendPx;
         break;
       } catch (e) {
         const msg = String(e.message || e).slice(0, 300);
@@ -1265,7 +1269,7 @@ function pendingExposure() {
     const rec = {
       kind: 'entry', status: 'resting', lane: lane.name, ticker: q.ticker, side, exchange_index: target,
       order_id: resp.order_id, client_order_id: body.client_order_id,
-      price: px, qty, filled: 0, cost_booked: 0, fees_booked: 0,
+      price: sendPx, qty, filled: 0, cost_booked: 0, fees_booked: 0,
       placed_at: isoNow(), ttl_ms: entryTtlFor(lane),
       meta: {
         title: q.title, series: q.series, close_time: q.close_time, horizon: lane.horizon,
@@ -1279,7 +1283,7 @@ function pendingExposure() {
     ls.entries++;
     ls.heartbeat = isoNow();
     ls.last_series = q.series;
-    log('live_order_placed', { lane: lane.name, ticker: q.ticker, side, price: px, qty, shard: target, order_id: rec.order_id, post_only: !taker, taker, stale_cash: !!(uc && uc.stale) });
+    log('live_order_placed', { lane: lane.name, ticker: q.ticker, side, price: sendPx, qty, shard: target, order_id: rec.order_id, post_only: !taker, taker, stale_cash: !!(uc && uc.stale) });
     broadcast('strategy', lane.name + ' order ' + side + ' ' + q.ticker + ' ' + qty + '@' + px);
     save();
     const immediate = num(resp.fill_count) || 0;
