@@ -1653,7 +1653,12 @@ async function activeQuote(lane) {
     const s = lane.spot ? spot[lane.spot] : null;
     const perSec = s ? perSecondVol(lane.spot, 900) : null;
     const usable = (res.markets || []).filter(m => m.status !== 'finalized' && m.result === '');
-    if (!usable.length) continue;
+    // INSTRUMENTATION (2026-12-07, log-only). This branch used to `continue` silently, so a whole
+    // class of refusals surfaced as the generic "no coherent open market" and cost hours of guessing.
+    if (!usable.length) {
+      log('pick_no_usable', { lane: lane.name, series, got: (res.markets || []).length, source: res.source, err: res.error || null });
+      continue;
+    }
     
     // Compute fair value for each market
     const marketsWithFair = usable.map(m => {
@@ -1671,7 +1676,19 @@ async function activeQuote(lane) {
     
     // Filter to markets with reasonable fair value
     const fairMarkets = marketsWithFair.filter(m => m.fair >= 0.05 && m.fair <= 0.95 && m.close_time && (new Date(m.close_time).getTime() - Date.now()) >= 60000);
-    if (!fairMarkets.length) continue;
+    if (!fairMarkets.length) {
+      // INSTRUMENTATION (2026-12-07, log-only): name the reason - fair out of band, or too little
+      // time left. `spot` is included because a null/stale spot makes every fair value 0.5.
+      log('pick_no_fair', {
+        lane: lane.name, series, usable: usable.length, spot: (s && Number.isFinite(s.price)) ? s.price : null,
+        vol_ok: perSec != null,
+        sample: marketsWithFair.slice(0, 3).map((m) => ({
+          t: m.ticker, fair: Number(Number(m.fair).toFixed(3)),
+          tau_s: m.close_time ? Math.round((new Date(m.close_time).getTime() - Date.now()) / 1000) : null,
+        })),
+      });
+      continue;
+    }
     
     // Pick closest to spot
     let pick = fairMarkets[0];
@@ -1707,6 +1724,13 @@ async function activeQuote(lane) {
   }
   const lane0 = (lane.seriesList || [lane.series]).filter(Boolean)[0] || lane.series;
   const res = lane0 ? await marketsForSeries(lane0, 8) : { markets: [], source: 'none', error: 'no series' };
+  // INSTRUMENTATION (2026-12-07, log-only): the generic message below hid WHICH stage emptied the
+  // list. This records the counts so the next refusal is self-explaining.
+  log('pick_fallthrough', {
+    lane: lane.name, series: lane0, markets: (res.markets || []).length,
+    source: res.source, err: res.error || null,
+    spot: (lane.spot && spot[lane.spot]) ? spot[lane.spot].price : null,
+  });
   return { quote: null, series: lane0, source: res.source, host: res.host, error: res.error || (lane0 ? 'no coherent open market in series ' + lane0 : 'no series'), tradable: 0, open_markets: (res.markets || []).length };
 }
 
