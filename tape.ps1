@@ -34,7 +34,7 @@ function Test-Booting {
 
 # WIN COLOR LAW (operator order 2026-12-07): GREEN belongs to LIVE MONEY ONLY - book CLOSE and
 # LANE CLOSE. A settled SHADOW never prints green (it is paper): shadow WIN = DarkGray, shadow LOSS =
-# DarkRed, always with the word SHADOW in the text. Supersedes the 2026-11-11 rule that painted every
+# Gray (2026-12-07: "shadow loss needs a color not red" - RED is reserved for money actually lost), always with the word SHADOW in the text. Supersedes the 2026-11-11 rule that painted every
 # win green and made paper indistinguishable from a real fill.
 
 Write-Host "==== KAI TAPE - LIVE book (trades & shadows live + hourly status, Ctrl+C to stop) ====" -ForegroundColor White
@@ -444,12 +444,13 @@ while ($true) {
           # COLOUR LAW CHANGED (operator order 2026-12-07: "live money win is green - get rid of
           # shadow win is green"). GREEN now means ONE thing on this tape: money that actually moved
           # (book CLOSE, LANE CLOSE). A shadow settles for nothing, so its verdict never borrows the
-          # live colour: a shadow WIN prints DARK GRAY, a shadow LOSS prints DARK RED, and the word
-          # SHADOW stays in the text so it can never be mistaken for a fill.
+          # live colour: a shadow WIN prints DARK GRAY, a shadow LOSS prints GRAY (2026-12-07, second
+          # operator order: "shadow loss needs a color not red" - red is reserved for real money lost),
+          # and the word SHADOW stays in the text so it can never be mistaken for a fill.
           $outTxt = if ($e.outcome) { $e.outcome } else { 'SWEPT' }
           $pnlTxt = if ($null -ne $e.pnl) { $e.pnl } else { 'n/a' }
           $shadowTxt = "SHADOW {0} {1} {2} @{3} PnL= {4} [{5}]" -f $outTxt, $e.market_id, $e.side, $e.price, (PnlTxt $pnlTxt), $e.strategy
-          $scol = if ($e.outcome -eq 'WIN') { 'DarkGray' } elseif ($e.outcome -eq 'LOSS') { 'DarkRed' } else { 'DarkGray' }
+          $scol = if ($e.outcome -eq 'WIN') { 'DarkGray' } elseif ($e.outcome -eq 'LOSS') { 'Gray' } else { 'DarkGray' }
           Line $scol $shadowTxt
         }
       }
