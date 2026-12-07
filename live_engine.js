@@ -1051,7 +1051,12 @@ function pendingExposure() {
       const maxContracts = Math.max(1, Number(rt.max_contracts) || 50);
       const e = Number.isFinite(Number(edge)) ? Math.max(0, Number(edge)) : 0;
       const conv = Math.min(convMax, Math.max(0.25, e / refEdge));
-      const perTradeDollars = equity * perTradePct * conv;
+      // HARD BALANCE CEILING (2026-12-07, operator: "max Bal usage thing 10%, lower that to max 7%").
+      // Conviction used to MULTIPLY the risk budget (conv up to 4x), so a 10% base could spend up to
+      // 40% of equity and only the round cap stopped it - the "10%" was a base, never a ceiling. The
+      // operator asked for a MAX of 7% of balance, so perTradePct is now the ceiling itself:
+      // conviction may shrink the stake below it (conv < 1) but can never push past it.
+      const perTradeDollars = equity * perTradePct * Math.min(1, conv);
       const openPos = (st().live && st().live.positions) || [];
       const roundRisk = openPos
         .filter(p => close_time && p.close_time === close_time)
