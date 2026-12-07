@@ -1558,6 +1558,13 @@ async function marketsForSeries(series, limit) {
     // minute (prices stream over the websocket), so fetching them 2.7x less often converts that
     // starvation into entries. This is the cheapest throughput win available.
     const ttl = hit.source === 'error' ? (hit.error_kind === 'overflow' ? 5000 : 180000) : 120000;
+    // 2-SECOND FLOOR (2026-12-07, "put a 2-second cache on them"). The depth test below was a cache
+    // BYPASS: a lane asking for a deeper ladder than the cached one refetched immediately, regardless
+    // of age. Measured: 128 public /markets reads in ~3 minutes (5,480 tokens against a 12 t/s
+    // refill, waits=12,321, overruns=23) - depth churn turned one 50-token read per series per 2min
+    // into a constant stream. No series list may be refetched more than once every 2s; on a depth
+    // mismatch inside that window the cached list is served (lanes can work with fewer markets).
+    if (hit && age < 2000) return hit;
     // A cached fetch answers the question only if it went at least as deep as this caller asks.
     if (age < ttl && (hit.limit || 5) >= want) return hit;
   }
