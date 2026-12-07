@@ -19,8 +19,19 @@ const https = require('https');   // dedicated balance transport (see balanceDir
 let _undici = null;
 try { _undici = require('undici'); } catch (e) { /* bundled fetch still works with defaults */ }
 let kalshiAgent = null;
+let _agentRefreshAt = 0;
 function refreshAgent() {
   if (!_undici || !_undici.setGlobalDispatcher || !_undici.Agent) return false;
+  // REFRESH COOLDOWN (2026-12-07, the hourly-lane blackout). kalshiAgent.close() destroys EVERY
+  // pooled socket, including the healthy ones other lanes have in flight. Those then fail, call
+  // back in here, and the "vaccine" becomes the disease. Measured on the live book: the four
+  // hourly lanes (KXBTCD / KXETHD / KXHYPE / KXXRPD) aborted at the 15s per-call timeout on every
+  // tick while a FRESH client fetched the identical URL in 948ms, and `pick_no_usable` read
+  // "dry: The operation was aborted due to timeout | demo: ..." every ~75s. A rebuild only helps
+  // against dead keep-alives, which keepAliveTimeout:4000 already reaps, so cap it at one per 20s.
+  const now = Date.now();
+  if (now - _agentRefreshAt < 20000) return false;
+  _agentRefreshAt = now;
   try { if (kalshiAgent) kalshiAgent.close(); } catch (e) { }
   kalshiAgent = new _undici.Agent({
     connect: { timeout: 6000 },
@@ -577,13 +588,19 @@ async function raw(acctName, method, route, opts) {
       // balance read) ask for a different socket budget instead of inheriting 15s x 4 attempts.
       r = await fetch(url, Object.assign({}, init, { signal: AbortSignal.timeout(Math.max(2000, Number(opts.timeoutMs) || 15000)) }));
     } catch (e) {
-      // POOL-ROT VACCINE: a network failure means the pooled sockets may be
-      // dead. Rebuild the pool and RETRY (bounded by the attempt loop) instead
-      // of throwing - the old code gave up instantly while a fresh process
-      // could fetch the same URL fine.
-      refreshAgent();
-      lastErr = new Error('network: ' + e.message);
-      await new Promise(resolve => setTimeout(resolve, 600));
+      // POOL-ROT VACCINE: a CONNECTION failure means the pooled sockets may be dead. Rebuild the
+      // pool and RETRY (bounded by the attempt loop) instead of throwing - the old code gave up
+      // instantly while a fresh process could fetch the same URL fine.
+      // TIMEOUTS ARE NOT CONNECTION FAILURES (2026-12-07): AbortSignal.timeout() fires here with
+      // "The operation was aborted due to timeout", and rebuilding the pool for that tore down the
+      // healthy sockets the other seven lanes were using - every abort bred more aborts. A timeout
+      // now retries on the SAME pool, quickly (120ms), and only genuine socket errors rotate it.
+      const nm = String((e && e.name) || '');
+      const tmsg = String((e && e.message) || e);
+      const timedOut = nm === 'TimeoutError' || nm === 'AbortError' || /aborted due to timeout/i.test(tmsg);
+      if (!timedOut) refreshAgent();
+      lastErr = new Error((timedOut ? 'timeout: ' : 'network: ') + tmsg);
+      await new Promise(resolve => setTimeout(resolve, timedOut ? 120 : 600));
       continue;
     }
     const text = await r.text();

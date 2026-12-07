@@ -34,8 +34,17 @@ $port = 8788
 # the book. Our pacer rate does NOT set the ceiling here - Kalshi's signed bucket (10 tokens, 1s
 # reset) does, and emitting faster only collides with it. Speed now comes from the 120s market-list
 # TTL and the 0.15-0.80 price band, both of which raise entries per token spent instead of tokens.
-$env:KAI_KALSHI_TPS = '48'
-$env:KAI_KALSHI_BUCKET = '240'
+# FULL API BUDGET (2026-12-07, operator: "the LIVE server can have uninhibited use of the APIs").
+# DRY is parked, so LIVE no longer shares the account with the paper book. Two changes, both capacity
+# not strategy:
+#   TPS 48 -> 60 : refill 12 t/s -> 15 t/s (safety 0.25). DRY's 12 t/s share is gone, so this keeps
+#                  the account aggregate where it was while giving all of it to the book that trades.
+#   BUCKET 240 -> 480 : cap 60 -> 120 tokens. THE REAL CONSTRAINT: a filtered /markets read costs 50
+#                  tokens, so a 60-token cap held exactly ONE ladder read at a time - every second
+#                  read waited for a refill. 120 lets two deep reads be in flight and stops the
+#                  ladder lanes from serialising behind each other.
+$env:KAI_KALSHI_TPS = '60'
+$env:KAI_KALSHI_BUCKET = '480'
 
 # Kill any existing node on this port
 # ONLY THE LISTENER (2026-11-30). The filter used to be `Select-String ":$port "`, which matches EVERY
