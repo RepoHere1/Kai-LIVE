@@ -11,6 +11,16 @@ $Log = Join-Path $PSScriptRoot 'live-guard.log'
 $Boot = 'C:\Users\darri\kai-setup\boot-live.ps1'
 $lastStart = [datetime]::MinValue
 
+# SINGLE INSTANCE (2026-12-07). Two guards (the manual one and the scheduled-task copy) each hold
+# their own cooldown state, so both could fire a boot and produce two live engines on one account.
+# This exclusive handle is held for the life of the process; a second instance fails to open it and
+# exits. It also means the scheduled task is harmless while a guard is already running.
+try {
+  $script:Lock = [IO.File]::Open((Join-Path $PSScriptRoot 'live-guard.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+} catch {
+  exit 0
+}
+
 function Say($m) {
   $line = ((Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + ' ' + $m)
   Add-Content -Path $Log -Value $line
