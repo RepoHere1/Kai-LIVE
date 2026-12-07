@@ -35,8 +35,17 @@ function refreshAgent() {
   try { if (kalshiAgent) kalshiAgent.close(); } catch (e) { }
   kalshiAgent = new _undici.Agent({
     connect: { timeout: 6000 },
-    keepAliveTimeout: 4000,       // reap idle sockets fast: dead keep-alives
-    keepAliveMaxTimeout: 8000,    // ignore server's longer keep-alive offers
+    // KEEP-ALIVE RAISED 4s -> 20s (2026-12-07, measured). The old 4s/8s reaping was a vaccine for
+    // "this machine kills long-lived sockets", but it cost a DNS lookup per request and DNS here is
+    // NOT reliable: `Resolve-DnsName external-api.kalshi.com` measured 5,461ms on a cold lookup and
+    // 17-28ms warm (round-robin between 16.58.154.197 and 13.58.206.7). With a 4s keep-alive every
+    // ladder read paid that cold lookup again, and a hung lookup ate the entire 15s per-call abort -
+    // which is exactly the "dry: The operation was aborted due to timeout | demo: ..." that was
+    // blacking out KXXRPD/KXETHD while a fresh client fetched the same URL in 248ms.
+    // Holding connections for 20s amortises DNS across ~5x more requests. A socket that really has
+    // died is still handled: connection errors rotate the pool (cooldown-limited) and retry.
+    keepAliveTimeout: 20000,
+    keepAliveMaxTimeout: 45000,   // ignore the server's shorter keep-alive offers
     pipelining: 0,                // never queue a second request on a socket
     headersTimeout: 12000,
     bodyTimeout: 15000,
@@ -612,7 +621,11 @@ async function raw(acctName, method, route, opts) {
       // the whole lane tick chain - the 'stale HYPE heartbeat' incident.
       // PER-CALL TIMEOUT (2026-12-05): opts.timeoutMs lets a caller that must settle quickly (the
       // balance read) ask for a different socket budget instead of inheriting 15s x 4 attempts.
-      r = await fetch(url, Object.assign({}, init, { signal: AbortSignal.timeout(Math.max(2000, Number(opts.timeoutMs) || 15000)) }));
+      // PER-ATTEMPT BUDGET 15s -> 9s (2026-12-07). With a cold DNS lookup measured at 5.5s, a single
+      // stalled attempt could burn the entire 15s and then the retry paid the lookup again - 4 attempts
+      // of that is 60s of a lane's tick spent on nothing. 9s still covers a 562KB ladder payload
+      // (measured 426ms) with huge margin, and lets the attempt loop retry inside the tick budget.
+      r = await fetch(url, Object.assign({}, init, { signal: AbortSignal.timeout(Math.max(2000, Number(opts.timeoutMs) || 9000)) }));
     } catch (e) {
       // POOL-ROT VACCINE: a CONNECTION failure means the pooled sockets may be dead. Rebuild the
       // pool and RETRY (bounded by the attempt loop) instead of throwing - the old code gave up

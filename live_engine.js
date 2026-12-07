@@ -23,6 +23,20 @@ const holdRule = require('./hold_rule');
 const EDGE_LAW = require('./edge_law');   // THE PRICE WALL (2026-12-01, see edge_law.js)
 
 const ENTRY_TTL_MS = 30 * 1000;
+// ENTRY TTL BY HORIZON (2026-12-07, measured - the best lanes were firing nothing).
+// A 30s TTL is right for a 15m market that trades through the touch constantly, but on a slow
+// ladder it GUARANTEES no fill: in the last log window btc_1h_updown filled 0 of 14 orders and
+// xrp_1h_updown 0 of 24, while BOTH lanes have the best realized EV on the book (+19.8c and +17.0c
+// per trade) - i.e. the two most profitable lanes were structurally unable to trade, and every
+// signal they produced was cancelled 30 seconds later. A resting maker order on a 1h/1d ladder
+// needs minutes. 15m keeps the old 30s: those markets really do move through the bid quickly
+// (eth_updown fills 67%).
+function entryTtlFor(lane) {
+  const h = String((lane && lane.horizon) || '15m');
+  if (h === '15m') return ENTRY_TTL_MS;              // 30s
+  if (h === '1h') return 6 * 60 * 1000;              // 6 min
+  return 15 * 60 * 1000;                             // 1d ladder: 15 min
+}
 const CANCEL_SETTLE_MS = 15 * 1000;
 const EXIT_RETRY_MS = 3 * 1000;
 const CASH_BUFFER = 0.10;
@@ -1218,13 +1232,29 @@ function pendingExposure() {
       subaccount: 0,
     };
     let resp;
-    try {
-      resp = await kalshi.placeOrderV2(body);
-    } catch (e) {
-      const msg = String(e.message || e).slice(0, 300);
-      ls.skips++; ls.last_skip = 'order rejected by Kalshi: ' + msg.slice(0, 160);
-      log('live_order_rejected', { lane: lane.name, ticker: q.ticker, side, price: px, qty, error: msg });
-      return null;
+    // POST-ONLY CROSS: REPRICE, DO NOT BURN THE SIGNAL (2026-12-07). Every one of the 35 rejections in
+    // a recent window was "invalid_order :: post only cross" - the guard above checked the quote we
+    // HELD, but the book moved before Kalshi validated it. That is not a bad signal, it is a race, and
+    // throwing the candidate away lost 35 would-be entries. One retry, one tick inside, same order.
+    let sendPx = px;
+    for (let attempt = 0; ; attempt++) {
+      body.price = (side === 'YES' ? sendPx : Number((1 - sendPx).toFixed(2))).toFixed(2);
+      try {
+        resp = await kalshi.placeOrderV2(body);
+        px = sendPx;
+        break;
+      } catch (e) {
+        const msg = String(e.message || e).slice(0, 300);
+        if (!taker && attempt === 0 && /post only cross/i.test(msg)) {
+          log('live_maker_requote', { lane: lane.name, ticker: q.ticker, side, from: px, to: Math.max(0.01, Number((px - 0.01).toFixed(2))), why: 'post only cross' });
+          sendPx = Math.max(0.01, Number((px - 0.01).toFixed(2)));
+          if (sendPx >= px) { /* nothing left to give back - fall through to the rejection */ }
+          else continue;
+        }
+        ls.skips++; ls.last_skip = 'order rejected by Kalshi: ' + msg.slice(0, 160);
+        log('live_order_rejected', { lane: lane.name, ticker: q.ticker, side, price: px, qty, error: msg, attempts: attempt + 1 });
+        return null;
+      }
     }
     if (!resp || !resp.order_id) {
       ls.skips++; ls.last_skip = 'Kalshi returned no order_id';
@@ -1236,7 +1266,7 @@ function pendingExposure() {
       kind: 'entry', status: 'resting', lane: lane.name, ticker: q.ticker, side, exchange_index: target,
       order_id: resp.order_id, client_order_id: body.client_order_id,
       price: px, qty, filled: 0, cost_booked: 0, fees_booked: 0,
-      placed_at: isoNow(), ttl_ms: ENTRY_TTL_MS,
+      placed_at: isoNow(), ttl_ms: entryTtlFor(lane),
       meta: {
         title: q.title, series: q.series, close_time: q.close_time, horizon: lane.horizon,
         strike: q.strike, fair, edge, sigma,
