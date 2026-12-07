@@ -51,6 +51,20 @@ const { KalshiWS } = require('./kalshi_ws');
 const { CoinbaseWS } = require('./coinbase_ws');
 
 const HERE = __dirname;
+// BOOT PHASE TIMING (2026-12-07). /api/health reported loop_lag_ms_max 30008 - the event loop was
+// blocked for ~30s during startup, and every lane tick after boot inherits that window. Guessing at
+// the culprit is what cost hours before, so each phase now stamps crash.log with its elapsed ms and
+// the stall detector reports the phase it happened in.
+const BOOT_T0 = Date.now();
+let BOOT_PHASE = 'requires';
+function BOOTMARK(name) {
+  BOOT_PHASE = name;
+  try {
+    fs.appendFileSync(path.join(HERE, 'crash.log'),
+      new Date().toISOString() + ' pid=' + process.pid + ' BOOTMARK ' + name + ' +' + (Date.now() - BOOT_T0) + 'ms' + String.fromCharCode(10));
+  } catch (e) { }
+}
+BOOTMARK('requires_done');
 // DATA FACTS LAYER: every observation is verified and recorded before anybody
 // is allowed to act on it. /api/data-health and /api/facts expose the ledger.
 const FACTS = dataFacts.create({ dbPath: path.join(HERE, 'facts.db'), liveCount: () => { try { return quote_stream.freshCount(); } catch (e) { return null; } }, log: (k, o) => { try { log(k, o); } catch (e) { } } });
@@ -150,6 +164,17 @@ const db = new sqlite3.Database(DB_FILE);
 //      caller instead of becoming an unhandled 'error' event.
 // The proof lived in test_sqlite_busy.js (kept in git history; removed 2026-11-07).
 db.configure('busyTimeout', 5000);
+// WAL + NORMAL (2026-12-07, the boot stall). Measured on this book: a bare `SELECT COUNT(*) FROM
+// trades` took 10.3 SECONDS at boot, the 318-row fill_quality backfill 2.6s, and the whole sync
+// 22-32s with loop_lag 13-32s. The cause is not the queries: the default rollback journal fsyncs on
+// EVERY write, and the calibration ledger writes to this same connection continuously, so any
+// maintenance read queues behind hundreds of fsyncs and the resulting disk contention starves the
+// event loop (which is what the spot watchdog and the balance read then time out behind).
+// WAL lets readers and writers work independently and synchronous=NORMAL stops the per-statement
+// fsync. state.json remains the source of truth for trades/positions, so the only exposure is losing
+// the last few ledger rows to a hard kill - acceptable, and already the case for anything not saved.
+db.run('PRAGMA journal_mode = WAL');
+db.run('PRAGMA synchronous = NORMAL');
 
 function dbLogError(scope, err) {
   const detail = err && err.message ? err.message : String(err);
@@ -513,156 +538,113 @@ async function persistApiRequest(ip, path, method, statusCode, responseTimeMs) {
   } catch (e) { console.error('persistApiRequest failed:', e.message); }
 }
 
-// Sync existing state to SQLite on startup
+// Sync existing state to SQLite on startup.
+// CHUNKED AND OFF THE BOOT PATH (2026-12-07). BOOTMARK measured this replay at 22-35s of wall clock
+// with 13-19s of BLOCKED event loop on every boot (syncStateToDb_done +36488ms) - while it is pure
+// backfill of rows the DB already holds (INSERT OR IGNORE / OR REPLACE). A blocked loop stalls the
+// engine tick and the spot watchdog, which is exactly what produces "spot feed stale" refusals right
+// after a restart. It now runs in 100-row transactions that yield to the loop between chunks, and
+// boot() schedules it 15s after the port opens instead of awaiting it.
+function insertRowsChunked(sql, rows, mapRow, label) {
+  return new Promise((resolve) => {
+    if (!rows || !rows.length) return resolve(0);
+    let i = 0;
+    const step = () => {
+      if (i >= rows.length) return resolve(rows.length);
+      const slice = rows.slice(i, i + 100);
+      i += 100;
+      db.serialize(() => {
+        db.run('BEGIN TRANSACTION');
+        const stmt = db.prepare(sql);
+        for (const r of slice) stmt.run(mapRow(r));
+        stmt.finalize();
+        db.run('COMMIT', () => {
+          console.log('[syncStateToDb] ' + label + ' ' + Math.min(i, rows.length) + '/' + rows.length);
+          setImmediate(step);   // let timers, HTTP and the engine tick run between chunks
+        });
+      });
+    };
+    step();
+  });
+}
+
 async function syncStateToDb() {
   try {
-    console.log('[syncStateToDb] Starting sync...');
-    const trades = state.live.closed;
-    const positions = state.live.positions;
-    const settlements = state.settlement_db;
-    const fillQuality = state.fill_quality_db;
-    
+    const trades = state.live.closed || [];
+    const positions = state.live.positions || [];
+    const settlements = state.settlement_db || [];
+    const fillQuality = state.fill_quality_db || [];
     console.log('[syncStateToDb] Trades:', trades.length, 'Positions:', positions.length, 'Settlements:', settlements.length, 'FillQuality:', fillQuality.length);
-    
-    // Batch insert trades using a transaction
-    if (trades.length > 0) {
-      await new Promise((resolve, reject) => {
-        db.serialize(() => {
-          db.run('BEGIN TRANSACTION');
-          const stmt = db.prepare(`INSERT OR IGNORE INTO trades (
-            market_id, title, side, strategy, entry_price, exit_price, quantity,
-            cost_basis, proceeds, pnl, exit_reason, result, hold_seconds,
-            exit_timestamp, opened, bid_at_entry, ask_at_entry, fill_quality,
-            settled_price, settlement_source, fair_at_entry, edge_at_entry,
-            kelly_fraction, sigma_per_sec, strike, horizon, regime, signal_source
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-          
-          let count = 0;
-          for (const t of trades) {
-            stmt.run([
-              t.market_id, t.title, t.side, t.strategy,
-              t.entry_price, t.exit_price, t.quantity,
-              t.cost_basis, t.proceeds, t.pnl, t.exit_reason,
-              t.result, t.hold_seconds, t.exit_timestamp,
-              t.opened, t.bid_at_entry, t.ask_at_entry, t.fill_quality,
-              t.settled_price, t.settlement_source, t.fair_at_entry,
-              t.edge_at_entry, t.kelly_fraction, t.sigma_per_sec,
-              t.strike, t.horizon, t.regime, t.reason?.split('_')[0]
-            ]);
-            count++;
-          }
-          stmt.finalize();
-          db.run('COMMIT', (err) => {
-            if (err) reject(err);
-            else {
-              console.log('[syncStateToDb] Inserted', count, 'trades');
-              resolve();
-            }
-          });
-        });
-      });
+
+    // SKIP WHEN NOTHING IS NEW (2026-12-07). Even chunked, this replay blocked the event loop for
+    // ~32s on this machine (loop_lag_ms_max 32419 while syncStateToDb_done landed +46864ms, and the
+    // balance read timed out behind it): the cost is the sqlite worker plus file scanning starving
+    // the main thread, not JS. The rows are already in the DB - INSERT OR IGNORE is a no-op for them -
+    // so compare counts first and only write the tail that is genuinely missing.
+    const haveRow = await dbAll('SELECT COUNT(*) AS n FROM trades', []);
+    BOOTMARK('sync_count_done');
+    const haveN = Number((haveRow && haveRow[0] && haveRow[0].n) || 0);
+    let pending = trades;
+    if (haveN >= trades.length) {
+      console.log('[syncStateToDb] trades already synced (' + haveN + ' >= ' + trades.length + ') - skipping');
+      pending = [];
+    } else if (haveN > 0) {
+      pending = trades.slice(haveN);   // state is append-ordered; the first haveN rows are the same ones
     }
-    
-    // Batch insert positions
-    if (positions.length > 0) {
-      await new Promise((resolve, reject) => {
-        db.serialize(() => {
-          db.run('BEGIN TRANSACTION');
-          const stmt = db.prepare(`INSERT OR REPLACE INTO positions (
-            id, market_id, title, series, strategy, side, entry_price, qty, cost,
-            fair_at_entry, edge_at_entry, sigma_per_sec, strike, horizon,
-            stop_loss, take_profit, mark, opened, close_time, source, host,
-            bid_at_entry, ask_at_entry
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-          
-          let count = 0;
-          for (const p of positions) {
-            stmt.run([
-              p.id, p.market_id, p.title, p.series, p.strategy, p.side,
-              p.entry_price, p.qty, p.cost, p.fair_at_entry, p.edge_at_entry,
-              p.sigma_per_sec, p.strike, p.horizon, p.stop_loss, p.take_profit,
-              p.mark, p.opened, p.close_time, p.source, p.host,
-              p.bid_at_entry, p.ask_at_entry
-            ]);
-            count++;
-          }
-          stmt.finalize();
-          db.run('COMMIT', (err) => {
-            if (err) reject(err);
-            else {
-              console.log('[syncStateToDb] Inserted', count, 'positions');
-              resolve();
-            }
-          });
-        });
-      });
-    }
-    
-    // Batch insert settlements
-    if (settlements.length > 0) {
-      await new Promise((resolve, reject) => {
-        db.serialize(() => {
-          db.run('BEGIN TRANSACTION');
-          const stmt = db.prepare(`INSERT OR IGNORE INTO settlements (
-            market_id, side, strategy, settled_price, kalshi_result,
-            coinbase_spot_at_settlement, coinbase_spot_time, spot_product,
-            entry_price, pnl, timestamp, spot_deviation
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-          
-          let count = 0;
-          for (const s of settlements) {
-            stmt.run([
-              s.market_id, s.side, s.strategy,
-              s.settled_price, s.kalshi_result,
-              s.coinbase_spot_at_settlement, s.coinbase_spot_time,
-              s.spot_product, s.entry_price, s.pnl,
-              s.timestamp, s.spot_deviation
-            ]);
-            count++;
-          }
-          stmt.finalize();
-          db.run('COMMIT', (err) => {
-            if (err) reject(err);
-            else {
-              console.log('[syncStateToDb] Inserted', count, 'settlements');
-              resolve();
-            }
-          });
-        });
-      });
-    }
-    
-    // Batch insert fill quality
-    if (fillQuality.length > 0) {
-      await new Promise((resolve, reject) => {
-        db.serialize(() => {
-          db.run('BEGIN TRANSACTION');
-          const stmt = db.prepare(`INSERT OR IGNORE INTO fill_quality (
-            market_id, side, strategy, entry_price, bid_at_entry, ask_at_entry,
-            fill_quality, is_maker, timestamp
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-          
-          let count = 0;
-          for (const fq of fillQuality) {
-            stmt.run([
-              fq.market_id, fq.side, fq.strategy, fq.entry_price,
-              fq.bid_at_entry, fq.ask_at_entry, fq.fill_quality,
-              fq.fill_quality <= 0 ? 1 : 0, fq.timestamp
-            ]);
-            count++;
-          }
-          stmt.finalize();
-          db.run('COMMIT', (err) => {
-            if (err) reject(err);
-            else {
-              console.log('[syncStateToDb] Inserted', count, 'fill quality');
-              resolve();
-            }
-          });
-        });
-      });
-    }
-    
+
+    await insertRowsChunked(`INSERT OR IGNORE INTO trades (
+      market_id, title, side, strategy, entry_price, exit_price, quantity,
+      cost_basis, proceeds, pnl, exit_reason, result, hold_seconds,
+      exit_timestamp, opened, bid_at_entry, ask_at_entry, fill_quality,
+      settled_price, settlement_source, fair_at_entry, edge_at_entry,
+      kelly_fraction, sigma_per_sec, strike, horizon, regime, signal_source
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, pending, (t) => [
+      t.market_id, t.title, t.side, t.strategy,
+      t.entry_price, t.exit_price, t.quantity,
+      t.cost_basis, t.proceeds, t.pnl, t.exit_reason,
+      t.result, t.hold_seconds, t.exit_timestamp,
+      t.opened, t.bid_at_entry, t.ask_at_entry, t.fill_quality,
+      t.settled_price, t.settlement_source, t.fair_at_entry,
+      t.edge_at_entry, t.kelly_fraction, t.sigma_per_sec,
+      t.strike, t.horizon, t.regime, t.reason && String(t.reason).split('_')[0]
+    ], 'trades');
+    BOOTMARK('sync_trades_done_pending_' + pending.length);
+
+    await insertRowsChunked(`INSERT OR REPLACE INTO positions (
+      id, market_id, title, series, strategy, side, entry_price, qty, cost,
+      fair_at_entry, edge_at_entry, sigma_per_sec, strike, horizon,
+      stop_loss, take_profit, mark, opened, close_time, source, host,
+      bid_at_entry, ask_at_entry
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, positions, (p) => [
+      p.id, p.market_id, p.title, p.series, p.strategy, p.side,
+      p.entry_price, p.qty, p.cost, p.fair_at_entry, p.edge_at_entry,
+      p.sigma_per_sec, p.strike, p.horizon, p.stop_loss, p.take_profit,
+      p.mark, p.opened, p.close_time, p.source, p.host,
+      p.bid_at_entry, p.ask_at_entry
+    ], 'positions');
+
+    await insertRowsChunked(`INSERT OR IGNORE INTO settlements (
+      market_id, side, strategy, settled_price, kalshi_result,
+      coinbase_spot_at_settlement, coinbase_spot_time, spot_product,
+      entry_price, pnl, timestamp, spot_deviation
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, settlements, (s) => [
+      s.market_id, s.side, s.strategy,
+      s.settled_price, s.kalshi_result,
+      s.coinbase_spot_at_settlement, s.coinbase_spot_time,
+      s.spot_product, s.entry_price, s.pnl,
+      s.timestamp, s.spot_deviation
+    ], 'settlements');
+
+    await insertRowsChunked(`INSERT OR IGNORE INTO fill_quality (
+      market_id, side, strategy, entry_price, bid_at_entry, ask_at_entry,
+      fill_quality, is_maker, timestamp
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, fillQuality, (fq) => [
+      fq.market_id, fq.side, fq.strategy, fq.entry_price,
+      fq.bid_at_entry, fq.ask_at_entry, fq.fill_quality,
+      fq.fill_quality <= 0 ? 1 : 0, fq.timestamp
+    ], 'fill_quality');
+    BOOTMARK('sync_fillq_done');
+
     console.log('[SQLite] State synced:', trades.length, 'trades,', positions.length, 'positions');
   } catch (e) { console.error('syncStateToDb failed:', e.message); }
 }
@@ -1064,6 +1046,7 @@ function loadState() {
   return base;
 }
 let state = loadState();
+BOOTMARK('state_loaded');
 // EXIT LAW AT BOOT (2026-12-02): the risk config in git can ask for a stop loss or a take
 // profit - it did, on 2026-12-02, when the paper book's config was copied here with
 // stop_loss 0.2. The law strips them so a config merge can never re-arm a fee exit.
@@ -1121,6 +1104,7 @@ let calibrationWarmed = false;
 async function warmCalibrationFromBook() {
   if (calibrationWarmed) return 0;
   calibrationWarmed = true;
+  BOOTMARK('warm_start');
   try {
     const rows = await dbAll("SELECT market_id, strategy, side, entry_price, fair_at_entry, exit_price, sigma_per_sec, strike, horizon FROM trades WHERE exit_reason = 'settled'");
     let warmed = 0;
@@ -1141,6 +1125,7 @@ async function warmCalibrationFromBook() {
       warmed++;
     }
     const snap = (CALIB.snapshot && CALIB.snapshot()) || {};
+    BOOTMARK('warm_done_' + warmed);
     const vg = snap.vaccine_gate || {};
     console.log('[calibration] warmed from the settled book: ' + warmed + ' outcomes replayed from '
       + (rows || []).length + ' settled rows; warm buckets now ' + (vg.warm_buckets != null ? vg.warm_buckets : '?'));
@@ -1226,6 +1211,7 @@ const REHAB = require('./rehab').create({
       if (rec && rec.status === 'halted') { REHAB.evaluate(lane, 'refuted'); n++; }
     }
     if (n) log('rehab_boot_rediagnose', { lanes: n, shadow_rows: SHADOW_EVIDENCE.length });
+    BOOTMARK('rediagnose_done');
   } catch (e) { try { log('rehab_boot_rediagnose_failed', { err: String(e && e.message || e) }); } catch (e2) { } }
 })();
 // DNA ENFORCEMENT AT BOOT (2026-12-03): runtime.rehab_dna_enforce=false lets a probation lane
@@ -1246,6 +1232,7 @@ const LIVE_STREAM = new (require('./kalshi_stream').AccountStream)({
   log: (kind, obj) => log(kind, obj),
   onEvent: (ev) => LO.onStream(ev),
 });
+BOOTMARK('stream_done');
 const LO = require('./live_engine').create({
   stream: LIVE_STREAM,
   getState: () => state,
@@ -1278,6 +1265,7 @@ const LO = require('./live_engine').create({
   spotPrice: (asset) => { const s = spot[asset]; return s && Number.isFinite(s.price) ? s.price : null; },
   hourBlocked: () => hourBlockedUtc(),
 });
+BOOTMARK('live_engine_ready');
 let saveTimer = null;
 // SAVE-PATH WITNESS (2026-11-06): the save used to swallow every error. A single
 // non-serializable value (circular ref / BigInt) made JSON.stringify throw, every
@@ -1311,7 +1299,7 @@ setInterval(() => {
   setImmediate(() => {
     const lag = Date.now() - t0;
     if (lag > LOOP_LAG_MAX) LOOP_LAG_MAX = lag;
-    if (lag >= 1000) { try { log('loop_lag', { ms: lag }); } catch (e) { } }
+    if (lag >= 1000) { try { log('loop_lag', { ms: lag, phase: BOOT_PHASE }); } catch (e) { } }
   });
 }, 5000);
 setInterval(() => { LOOP_LAG_MAX = 0; }, 5 * 60 * 1000); // 5-minute max window
@@ -5316,12 +5304,19 @@ const DETECTIVE = require('./detective').create({
   log: (k, o) => { try { log(k, o); } catch (e) {} },
   here: HERE,
 });
+BOOTMARK('detective_ready');
 
 async function boot() {
+  BOOTMARK('boot_enter');
+  // BIND FIRST (2026-12-07): the port used to open only after pollSpot -> syncStateToDb (+22.2s) ->
+  // warmCache, so every restart was ~30s of dead book. Everything below is cache priming and belongs
+  // behind a live port, not in front of it.
+  openPort();
   // OPERATOR_LAW: Assert no supervisor exists or can be spawned.
   OPERATOR_LAW.assertNoSupervisor();
   OPERATOR_LAW.enforce('boot', { action: 'server_start', mode: 'live' });
   DETECTIVE.start(); // super-detective: always-on factual edge mining (2026-11-07)
+  BOOTMARK('detective_started');
   // Real boot time (the persisted booted_at used to leak across restarts and
   // show fake 50-hour uptimes in /api/health).
   state.booted_at = new Date().toISOString();
@@ -5334,24 +5329,26 @@ async function boot() {
 
   // Initial spot fetch for immediate data
   await pollSpot();
+  BOOTMARK('pollSpot_done');
   console.log('[boot] pollSpot done');
 
-  // Sync existing state to SQLite
-  try {
-    await syncStateToDb();
-    console.log('[boot] syncStateToDb done');
-  } catch (e) {
-    console.error('[boot] syncStateToDb failed:', e.message);
-  }
+  // SYNC LATER, IN THE BACKGROUND (2026-12-07). This used to be awaited here, and BOOTMARK measured
+  // it at 22-35s (13-19s of it BLOCKING the event loop) - in front of the port, the spot feed and the
+  // engine tick. It is redundant backfill of rows the DB already holds, so it now runs 15s after boot
+  // in 100-row chunks that yield between them. Nothing waits on it and nothing fails if it fails.
+  setTimeout(() => {
+    syncStateToDb()
+      .then(() => BOOTMARK('syncStateToDb_done'))
+      .catch((e) => console.error('[boot] syncStateToDb failed:', e && e.message));
+  }, 15000);
 
-  // Warm Kalshi cache
-  try {
-    if (kalshi.warmCache) {
-      await kalshi.warmCache();
-      console.log('[boot] warmCache done');
-    }
-  } catch (e) {
-    console.error('[boot] warmCache failed:', e.message);
+  // WARM THE KALSHI CACHE BEHIND THE LIVE FEEDS (2026-12-07). Awaiting it measured 14.7s and it sat
+  // in front of the Coinbase socket, the perp feed and the engine tick - a live port with no spot
+  // feed, which is precisely the state that makes every lane refuse with "spot stale".
+  if (kalshi.warmCache) {
+    kalshi.warmCache()
+      .then(() => BOOTMARK('warmCache_done'))
+      .catch((e) => console.error('[boot] warmCache failed:', e && e.message));
   }
 
   // Perp sentiment feed: Hyperliquid funding/premium/OI -> brain drift tilt
@@ -5573,21 +5570,43 @@ async function boot() {
   // connection and can never poison its pool. Node's own race is preserved:
   // headersTimeout > keepAliveTimeout is required, and the 66s value is the
   // documented safe ratio.
+  // PORT ALREADY OPEN: see openPort() below and the note at the top of boot(). The listen call used
+  // to live here, i.e. AFTER pollSpot -> syncStateToDb (+22.2s measured) -> warmCache, which is why
+  // every restart looked dead to the watchdog and the tape for ~30 seconds.
+}
+
+// OPEN THE PORT WITHOUT WAITING FOR BOOT I/O (2026-12-07). BOOTMARK measured the old order:
+//   boot_enter +46ms / pollSpot_done +640ms / warm_done +1529ms / syncStateToDb_done +23760ms
+//   / listening +29349ms, with a 19.1s blocked loop (phase warm_done_322) inside the batched inserts.
+// The book is real money: being unreachable for 30s after a restart is not cosmetic - the watchdog
+// cannot tell a booting book from a dead one, and nothing can be cancelled or inspected meanwhile.
+// Binding first costs nothing: the warms are pure cache priming and run happily behind a live port.
+let portOpened = false;
+function openPort() {
+  if (portOpened) return;
+  portOpened = true;
+  // Node closes idle keep-alive sockets after 5s by default. Windows PowerShell 5.1 (the operator's
+  // tape) caches those sockets for the life of the process - hours - and once it reuses a socket Node
+  // has already closed it does not recover: every later poll fails instantly and the tape prints
+  // "SERVER SLOW (no health answer, port still listening)" forever while the server answers in <200ms.
+  // That is exactly the twelve-minute false alarm. Holding the socket for 65s (headersTimeout just
+  // above it) means a 5s-polling client always finds a live connection and can never poison its pool.
   server.keepAliveTimeout = 65000;
   server.headersTimeout = 66000;
   server.requestTimeout = 300000;
+  BOOTMARK('pre_listen');
   server.listen(PORT, HOST, () => {
+    BOOTMARK('listening');
     console.log('Kai-LIVE (LIVE) listening on http://' + HOST + ':' + PORT + '/');
     console.log('  kalshi live  :', kalshi.LIVE_BASE);
     console.log('  kalshi demo  :', kalshi.DEMO_BASE, '(fallback)');
     console.log('  spot         : Coinbase Exchange public ticker');
     console.log('  llm          :', ENV.KILO_BASE_URL || 'https://ai-gateway.kilo.ai/api/v1', 'model', ENV.KILO_MODEL || 'auto/free');
-    // ERADICATED (operator order 2026-11-04): this line used to print the
-  // persisted state.live.starting_balance - a snapshot that could be days old
-  // while the real account read was failing. Live source only now: a number
-  // from a real WS push / REST read, or an honest "reading...".
-  const bannerCash = LO.cash();
-  console.log('  mode         :', 'live', '| live_balance:', bannerCash == null ? 'reading... (live source only - no snapshot fallback)' : bannerCash, '| source:', LO.balanceSource ? LO.balanceSource() : null);
+    // ERADICATED (operator order 2026-11-04): this line used to print the persisted
+    // state.live.starting_balance - a snapshot that could be days old while the real account read was
+    // failing. Live source only now: a number from a real WS push / REST read, or an honest "reading...".
+    const bannerCash = LO.cash();
+    console.log('  mode         :', 'live', '| live_balance:', bannerCash == null ? 'reading... (live source only - no snapshot fallback)' : bannerCash, '| source:', LO.balanceSource ? LO.balanceSource() : null);
     // Lanes start/stop is operator-controlled only. No auto-start.
     save();
   });
