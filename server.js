@@ -1894,7 +1894,69 @@ async function openLivePosition(lane, q, side, price, fair, edge, sigma) {
   return LO.openEntry(lane, q, side, price, fair, edge, sigma);
 }
 
-// Books a real exit fill (from an immediate-or-cancel sell) against a live position.
+// POSITION RECONCILER (2026-12-08, found chasing a "missing $3.51").
+// The money was never missing - it was CAPITAL DEPLOYED (cash 25.00 + exposure 4.33 = equity 29.33).
+// But the audit exposed a real bug: the exchange reported 10 open positions while state.live.positions
+// held 6. Four REAL positions (~$1.53) existed at Kalshi that the engine did not know about, so no
+// exit rule, no settlement booking, no stop - they simply sat until expiry. One of them
+// (KXBTCD-26DEC0817-T47999.99) is the exact ticker the 2026-12-07 `const` bug placed and then recorded
+// as failed, which is precisely how an untracked position gets born.
+// The exchange's own portfolio is the source of truth for WHAT WE HOLD, so anything it reports that
+// state does not is adopted here (with Kalshi's real entry price) instead of being silently ignored.
+const SERIES_LANE = {
+  KXBTCD: 'btc_1h_updown', KXETHD: 'eth_1h_updown', KXXRPD: 'xrp_1h_updown',
+  KXBTC15M: 'btc_updown', KXETH15M: 'eth_updown', KXXRP15M: 'xrp_updown',
+  KXHYPE: 'hyperliquid_1h_updown', KXHYPE15M: 'hyperliquid_updown',
+};
+let adoptBusy = false;
+async function reconcilePositions() {
+  if (adoptBusy) return 0;
+  adoptBusy = true;
+  let adopted = 0;
+  try {
+    const v = await getLivePortfolio();
+    const px = (v && v.positions) || [];
+    if (!px.length) return 0;
+    const have = new Set((state.live.positions || []).map(p => String(p.market_id) + '|' + String(p.side).toUpperCase()));
+    for (const x of px) {
+      const key = String(x.market_id) + '|' + String(x.side).toUpperCase();
+      if (have.has(key)) continue;
+      const series = String(x.market_id).split('-')[0];
+      const laneName = SERIES_LANE[series] || null;
+      const lane = laneName ? LANE_BY_NAME.get(laneName) : null;
+      let q = null;
+      try {
+        const r = await kalshi.get('/markets/' + encodeURIComponent(x.market_id), { ttlMs: 60000 });
+        q = quoteFromMarket(r.data && r.data.market);
+      } catch (e) { /* still adopt: an untracked position is worse than an unknown close_time */ }
+      const entry = Number(x.entry_price) || 0;
+      const qty = Number(x.quantity) || 1;
+      state.live.positions.push({
+        id: String(x.market_id) + '|' + String(x.side).toUpperCase(), order_id: null,
+        market_id: String(x.market_id), title: (q && q.title) || String(x.market_id),
+        series: (q && q.series) || series, strategy: laneName || 'adopted',
+        side: String(x.side).toUpperCase(), fair_at_entry: null, edge_at_entry: null,
+        sigma_per_sec: null, strike: q ? q.strike : null,
+        horizon: lane ? lane.horizon : null, spot: null,
+        opened: new Date().toISOString(), close_time: q ? q.close_time : null,
+        source: 'adopted', host: 'reconcile', bid_at_entry: null, ask_at_entry: null,
+        entry_price: entry, stop_loss: null, take_profit: null, mark: entry,
+        qty, cost: Number((entry * qty).toFixed(2)), fees: Number(x.fees) || 0,
+        exit_inflight: false, quote: q || null,
+      });
+      have.add(key);
+      adopted++;
+      log('position_adopted', { market_id: x.market_id, side: x.side, qty, entry, lane: laneName || 'adopted', close_time: q ? q.close_time : null });
+    }
+    if (adopted) { console.log('[reconcile] adopted ' + adopted + ' untracked exchange position(s)'); save(); }
+  } catch (e) { /* never let reconciliation break trading */ }
+  finally { adoptBusy = false; }
+  return adopted;
+}
+// After boot (let the portfolio land) and then every minute.
+setTimeout(() => { reconcilePositions().catch(() => { }); }, 20000);
+setInterval(() => { reconcilePositions().catch(() => { }); }, 60000).unref();
+
 // AUTOMATIC CLIP INCREASER / DECREASER (operator-ordered).
 //   UP:   every 3 consecutive wins the base clip grows +1 (hard cap cs.max).
 //   DOWN: a big loss ratchets the clip to base for 30 min (in close paths).
