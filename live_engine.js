@@ -1108,7 +1108,14 @@ function pendingExposure() {
     // cash (default 25%). Evidence: a clip-scaled $11.55 entry on a $24
     // account (47%) - the heat gates only count OPEN positions, so the first
     // entry after a win could bet anything. This bounds it, always.
-    const posCap = Math.min(0.50, Math.max(0.5, uc.cash * ((st().runtime && st().runtime.max_position_pct) || 0.25)));
+    // POSITION CAP = a percentage of EQUITY (2026-12-07, operator choice: 3%).
+    // The old line was dead arithmetic: min(0.50, max(0.5, cash * pct)) evaluates to exactly $0.50
+    // for any equity, so every order on the book was pinned at $0.50 (1.8% of a $27.9 account) no
+    // matter what risk the operator approved. Now: pos_cap_pct of equity (default 3%), floored at
+    // $0.50 so one contract always fits, and still ceiled by max_position_pct of cash.
+    const posPct = Number(st().runtime && st().runtime.pos_cap_pct) > 0 ? Number(st().runtime.pos_cap_pct) : 0.03;
+    const posCeil = Math.max(0.50, uc.cash * ((st().runtime && st().runtime.max_position_pct) || 0.25));
+    const posCap = Math.min(posCeil, Math.max(0.50, Number((uc.cash * posPct).toFixed(2))));
     // ABSOLUTE ORDER CAP: a stale cash figure must NEVER produce a big bet.
     // This is what makes the stale-cash fallback safe.
     const hardCap = (st().runtime && st().runtime.max_order_dollars) || 0.50;

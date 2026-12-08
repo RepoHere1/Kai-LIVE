@@ -8,6 +8,7 @@
   "stop_loss": null,
   "max_exposure_pct": 0.99,
   "max_position_pct": 0.95,
+  "pos_cap_pct": 0.03,
   "max_order_dollars": 5,
   "all_no": {
    "min_entry_price": 0.15,
