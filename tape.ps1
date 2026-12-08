@@ -33,9 +33,12 @@ function Test-Booting {
 }
 
 # WIN COLOR LAW (operator order 2026-12-07): GREEN belongs to LIVE MONEY ONLY - book CLOSE and
-# LANE CLOSE. A settled SHADOW never prints green (it is paper): shadow WIN = DarkGray, shadow LOSS =
-# Gray (2026-12-07: "shadow loss needs a color not red" - RED is reserved for money actually lost), always with the word SHADOW in the text. Supersedes the 2026-11-11 rule that painted every
-# win green and made paper indistinguishable from a real fill.
+# LANE CLOSE - plus the balance delta (a balance move IS money). NOTHING ELSE may print green or
+# red: diagnostics (VACCINE, BACKTEST, DETECTIVE, hourly status) use Cyan / DarkCyan / DarkYellow,
+# and warnings use Yellow. A settled SHADOW never prints green (it is paper): shadow WIN = DarkGray,
+# shadow LOSS = Gray (2026-12-07: "shadow loss needs a color not red" - RED is reserved for money
+# actually lost), always with the word SHADOW in the text. Supersedes the 2026-11-11 rule that
+# painted every win green and made paper indistinguishable from a real fill.
 
 Write-Host "==== KAI TAPE - LIVE book (trades & shadows live + hourly status, Ctrl+C to stop) ====" -ForegroundColor White
 
@@ -510,9 +513,12 @@ while ($true) {
     $totPnl = if ($lastUnion -and $null -ne $lastUnion.pnl) { [double]$lastUnion.pnl }
               elseif ($null -ne $lastPnl -and $null -ne $lastLanePnl) { [Math]::Round($lastPnl + $lastLanePnl, 2) }
               else { '?' }
-    # THE VACCINE, on the tape: empirical calibration verdict. Green = the model
-    # is calibrated or understates; Red = the death zone (it overstates favorites);
-    # DarkYellow = not enough settled evidence yet (n < 20 per bucket).
+    # THE VACCINE, on the tape: empirical calibration verdict. This is a DIAGNOSTIC, so it may not
+    # borrow the money colours (operator order 2026-12-07: "i only see green on tape thats a legit
+    # win"). Green/Red belong to CLOSE lines and the balance delta - nothing else.
+    #   DarkCyan   = calibrated / understating (healthy)
+    #   Yellow     = the death zone: it overstates favourites (a warning, not a loss)
+    #   DarkYellow = not enough settled evidence yet (n < 20 per bucket)
     $cal = J "http://127.0.0.1:$($Cfg.Port)/api/calibration"
     if ($cal -and $cal.buckets) {
       $warm = @($cal.buckets | Where-Object { [int]$_.n -ge 20 })
@@ -520,7 +526,7 @@ while ($true) {
       $okBk = @($warm | Where-Object { $_.status -ne 'overstated' })
       $worst = $null
       foreach ($bkt in $warm) { if ($null -eq $worst -or [double]$bkt.bias -gt [double]$worst.bias) { $worst = $bkt } }
-      $vcol = if ($warm.Count -eq 0) { 'DarkYellow' } elseif ($over.Count -gt $okBk.Count) { 'Red' } else { 'Green' }
+      $vcol = if ($warm.Count -eq 0) { 'DarkYellow' } elseif ($over.Count -gt $okBk.Count) { 'Yellow' } else { 'DarkCyan' }
       $wtxt = 'no warm buckets (n>=20) yet'
       if ($worst) { $wtxt = ("worst {0}: model {1} real {2} (n={3})" -f $worst.bucket, [Math]::Round([double]$worst.center,2), [Math]::Round([double]$worst.realized,2), $worst.n) }
       HourLine $vcol ("VACCINE {0} warm buckets | {1} overstated / {2} ok | {3} | shadows {4} pending" -f $warm.Count, $over.Count, $okBk.Count, $wtxt, $(if ($null -ne $cal.pending_shadows_n) { $cal.pending_shadows_n } elseif ($null -ne $cal.pending_shadows -and $cal.pending_shadows -isnot [array]) { $cal.pending_shadows } else { 0 }))
@@ -553,7 +559,8 @@ while ($true) {
     if ($bt -and $bt.strategies) {
       $vcount = @($bt.strategies | Group-Object verdict | ForEach-Object { "$($_.Name) $($_.Count)" }) -join ' | '
       $provenN = @($bt.strategies | Where-Object { $_.verdict -eq 'PROVEN' }).Count
-      $bcol = if ($provenN -gt 0) { 'Green' } else { 'DarkYellow' }
+      # DIAGNOSTIC, not money: DarkCyan, never Green (see the WIN COLOR LAW at the top).
+      $bcol = if ($provenN -gt 0) { 'Cyan' } else { 'DarkYellow' }
       HourLine $bcol ("BACKTEST {0} ({1}d, {2} strategies) | {3}" -f $bt.generated_at, $bt.window.days, @($bt.strategies).Count, $vcount)
     }
     $btLog = Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'Kai-Mirror') 'backtest_progress.log'
