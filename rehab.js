@@ -88,10 +88,13 @@ function create(deps) {
     return { set: own, scope: 'own' };
   }
 
-  function dnaKey(dna) { return dna ? [dna.edge_bar, dna.price_min, dna.price_max].join('|') : 'none'; }
+  // SIDE-AWARE KEYS (2026-12-07): a DNA may name a side. The key includes it so a failed YES-only
+  // treatment and a failed NO-only treatment at the same price band are different, non-reusable DNAs.
+  function dnaKey(dna) { return dna ? [dna.edge_bar, dna.price_min, dna.price_max, dna.side || ''].join('|') : 'none'; }
   function matches(t, dna) {
     if (!dna) return true;
     if (t.edge_at_entry == null) return false;
+    if (dna.side && String(t.side || 'NO').toUpperCase() !== String(dna.side).toUpperCase()) return false;
     const p = num(t.entry_price);
     return num(t.edge_at_entry) >= dna.edge_bar && p >= dna.price_min && p <= dna.price_max;
   }
@@ -116,7 +119,13 @@ function create(deps) {
     lastNear = null;
     for (const bar of EDGE_BARS) {
       for (const [pmin, pmax] of PRICE_BANDS) {
+        // SIDE-AWARE MINE (2026-12-07): the grid also tries NO-only and YES-only cells. Measured
+        // reason: hyperliquid_updown at 0.60-0.75 pays +16.4c on NO and -63.7c on YES, so the
+        // side-blind cell is negative and the side-aware one is the best cell the lane has. The
+        // miner could not see that before, which is why the lane sat on a permanent halt.
+        for (const sd of [null, 'NO', 'YES']) {
         const dna = { edge_bar: bar, price_min: pmin, price_max: pmax };
+        if (sd) dna.side = sd;
         if (failed.has(dnaKey(dna))) continue;
         const sub = chrono.filter((t) => matches(t, dna));
         // DIAGNOSTIC: remember the best +EV cell even when it is still too thin to adopt, so the
@@ -143,6 +152,7 @@ function create(deps) {
         }
         if (!best || ev > best.ev) {
           best = { dna, n: sub.length, ev: Number(ev.toFixed(4)), recent_n: recent.length, recent_ev: Number(recentEv.toFixed(4)) };
+        }
         }
       }
     }
@@ -182,7 +192,7 @@ function create(deps) {
     if (r.status === 'halted') {
       return { allowed: false, verdict: 'refuted', max_qty: 0, reason: 'REHAB halted (gen ' + r.gen + '): ' + (r.halt_reason || '?') };
     }
-    const dnaTxt = 'DNA gen ' + r.gen + ' edge>=' + dna.edge_bar + ' price[' + dna.price_min + ',' + dna.price_max + ']';
+    const dnaTxt = 'DNA gen ' + r.gen + ' edge>=' + dna.edge_bar + ' price[' + dna.price_min + ',' + dna.price_max + ']' + (dna.side ? ' side=' + dna.side : '');
     const common = { min_edge: dna.edge_bar, price_min: dna.price_min, price_max: dna.price_max, dna, rehab: true };
     if (r.status === 'probation') {
       return Object.assign({}, common, { allowed: true, verdict: 'probation', max_qty: 1,

@@ -961,9 +961,15 @@ function pendingExposure() {
         const p = Number(price);
         const edgeOk = edge != null && Number(edge) >= d.edge_bar;
         const priceOk = Number.isFinite(p) && p >= d.price_min && p <= d.price_max;
-        if (!edgeOk || !priceOk) {
-          ls.skips++; ls.last_skip = 'rehab DNA: edge ' + (edge != null ? Number(edge).toFixed(3) : '?') + ' price ' + (Number.isFinite(p) ? p.toFixed(2) : '?') + ' outside edge>=' + d.edge_bar + ' price[' + d.price_min + ',' + d.price_max + ']';
-          log('rehab_bar_refused', { lane: lane.name, ticker: q.ticker, edge: edge, price: p, dna: d });
+        // SIDE-AWARE DNA (2026-12-07). A DNA of (edge bar, price band) cannot separate a winning NO
+        // from a losing YES at the SAME price - and for hyperliquid_updown those are opposite by a
+        // wide margin at 0.60-0.75 (NO +16.4c/80% win, YES -63.7c/0% win on live money). The band is
+        // only tradeable if the DNA can name the side; without this the retrofit is refused by the
+        // very YES tickets that make the band negative. Omitted side = both sides, as before.
+        const sideOk = !d.side || String(side || 'NO').toUpperCase() === String(d.side).toUpperCase();
+        if (!edgeOk || !priceOk || !sideOk) {
+          ls.skips++; ls.last_skip = 'rehab DNA: ' + (side || '?') + ' edge ' + (edge != null ? Number(edge).toFixed(3) : '?') + ' price ' + (Number.isFinite(p) ? p.toFixed(2) : '?') + ' outside edge>=' + d.edge_bar + ' price[' + d.price_min + ',' + d.price_max + ']' + (d.side ? ' side=' + d.side : '');
+          log('rehab_bar_refused', { lane: lane.name, ticker: q.ticker, side, edge: edge, price: p, dna: d });
           // SHADOW THE DNA REFUSAL (operator order 2026-11-10): out-of-DNA
           // candidates are the evidence the NEXT DNA generation mines.
           if (shadowOpen) shadowOpen({ ticker: q.ticker, side: side || 'NO', strategy: lane && lane.name, claimed: fair, price: p });
