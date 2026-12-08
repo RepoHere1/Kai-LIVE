@@ -100,7 +100,7 @@
    "edge_floor_good": 0.03,
    "enabled": false
   },
-  "cluster_cap": 6,
+  "cluster_cap": 2,
   "committee": {
    "_comment": "C5 crowd brain 2026-11-16: five LLM personas (kilo free tier) vote on certainty-gate survivors. <=10 conventions/hour, memoized per market per 30m. SHADOW LAW: papers committee:consensus/divergence rows - the LLM never orders, never sizes. A persona overclaiming >=8c over n>=50 is auto-benched 48h.",
    "enabled": true,
