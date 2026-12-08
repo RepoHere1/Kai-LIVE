@@ -1005,6 +1005,17 @@ function pendingExposure() {
       ls.skips++; ls.last_skip = 'anti-stack: market already at 2 positions';
       return null;
     }
+    // MARKET LIFETIME CAP = 2 (2026-12-08, measured). Settled book split by how many times the same
+    // market was traded: single entry n=358 EV +4.1c (+$14.80); twice n=10 EV +14.4c; THREE TIMES
+    // n=6, EV -43.7c, 0 WINS, -$2.62. Above two entries a market is not a new opportunity, it is the
+    // engine arguing with a market that already answered. Doubles stay allowed (they measured fine);
+    // the third is refused here, where the anti-stack above cannot see it (that one only counts OPEN
+    // positions, so a close-then-re-enter cycle sails straight past it).
+    const lifeCount = (s.live.closed || []).filter((t) => t.market_id === q.ticker).length;
+    if (lifeCount >= 2) {
+      ls.skips++; ls.last_skip = 'market lifetime cap: already traded ' + lifeCount + 'x (3rd entry measured -43.7c, 0/6)';
+      return null;
+    }
     // CLUSTER CAP (2026-11-04, operator order): correlated same-round entries
     // die together (evidence: four stop-losses in one :15 round). At most 2
     // live positions share an expiration.
@@ -1042,6 +1053,23 @@ function pendingExposure() {
         lane: lane && lane.name, ticker: q.ticker, side, price: px, reason: lawV.reason,
         break_even_wr: lawV.band ? Number((EDGE_LAW.breakeven(px) * 100).toFixed(1)) : null,
       });
+      return null;
+    }
+    // CLAIMED-EDGE CEILING (2026-12-08, measured - the model's most confident calls are its worst).
+    // LIVE settled, by claimed edge at entry:
+    //     edge <8c    n=116  EV +8.4c   +$9.77   (63% win)
+    //     edge 8-12c  n= 79  EV +6.5c   +$5.13
+    //     edge 12-18c n= 96  EV +6.1c   +$5.81
+    //     edge 18c+   n= 82  EV -4.1c   -$3.33   (49% win)  <- the tail LOSES
+    // server.js has declared MAX_CLAIMED_EDGE = 0.15 ('a claimed edge above this = model error, by
+    // law') since November, but it was only ever enforced in the SCANNER - never on this live entry
+    // path, which is how 82 tickets with an 18c+ claim got onto the book and lost. The ceiling is
+    // 0.18, not 0.15, because 12-18c is still profitable and 0.15 would cut it. Refusals are
+    // shadowed by the caller, so the tail keeps being measured instead of just disappearing.
+    const CLAIMED_EDGE_CAP = 0.18;
+    if (Number.isFinite(Number(edge)) && Number(edge) > CLAIMED_EDGE_CAP) {
+      ls.skips++; ls.last_skip = 'claimed edge ' + Number(edge).toFixed(3) + ' above the 0.18 model-error ceiling';
+      log('edge_ceiling_refused', { lane: lane && lane.name, ticker: q.ticker, side, price: px, edge: Number(edge), cap: CLAIMED_EDGE_CAP });
       return null;
     }
     // LANE-SCOPED HOUR LAW (2026-12-01): one global hour list cannot be right for

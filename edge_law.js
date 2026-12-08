@@ -216,6 +216,17 @@ const NO_SIDES = Object.freeze({
   eth_updown: Object.freeze(['YES']),
   btc_1h_updown: Object.freeze(['YES']),
   hyperliquid_1h_updown: Object.freeze(['YES']),
+  // 2026-12-08: the LIVE settled ledger's per-lane-per-side record (374 settled trades).
+  //   btc_updown          YES n=20  EV -13.0c  -$2.59   <- banned below
+  //   hyperliquid_updown  YES n=16  EV -18.3c  -$2.93   <- banned below
+  //   eth_1h_updown       YES n=4   EV -32.3c  -$1.29   <- NOT banned: n=4 is not proof, and
+  //                                                         edge_law.test.js already asserts its
+  //                                                         0.35 YES zone pays. Watch it, do not cut it.
+  // Structurally the same reason the existing three are banned: a driftless gaussian pricing a
+  // short-horizon move does not know which side is cheap, and it systematically thinks YES is.
+  // This is a BAN ON A SIDE, never on the lane - NO stays live on all of them.
+  btc_updown: Object.freeze(['YES']),
+  hyperliquid_updown: Object.freeze(['YES']),
 });
 // UTC hours that lane's own settled record says lose, on top of the global
 // trading-hours law. Lane-scoped because 05Z is +$1.41 for eth_1h_updown and
