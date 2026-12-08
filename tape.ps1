@@ -173,6 +173,9 @@ function MoneyTxt($pnl, $perContract) {
 # (qty x entry) is only for a row that lacks it, and '?' is printed rather than a number when neither
 # exists - a guessed stake would be exactly the kind of quiet lie this tape has been cleaned of.
 function StakeTxt($row) {
+  # NO LONGER PRINTED (operator order 2026-12-07: "just get rid of the text on the tape stake at the
+  # end thing"). ENTER and CLOSE lost their trailing "stake $x" field - the stake is already readable
+  # from the line (qty x in=), so the field was noise. Kept here in case another line wants it.
   $c = $null
   if ($null -ne $row.cost) { try { $c = [double]$row.cost } catch { $c = $null } }
   if ($null -eq $c -or $c -le 0) {
@@ -356,7 +359,7 @@ while ($true) {
       if (-not $knownOpenPos.ContainsKey($okey)) {
         $knownOpenPos[$okey] = $true
         $st = if ($p.strategy) { ('[{0}] ' -f $p.strategy) } else { '' }
-        LineOrange (("ENTER {0}{1} {2} in={3} qty={4} fair={5} edge={6}  {7}  {8}" -f $st, $p.market_id, $p.side, $p.entry_price, $p.quantity, $p.entry_fair, [Math]::Round([double]$(if ($null -ne $p.edge) { $p.edge } else { 0 }), 4), (OutcomeTxt $p), (StakeTxt $p)))
+        LineOrange (("ENTER {0}{1} {2} in={3} qty={4} fair={5} edge={6}  {7}" -f $st, $p.market_id, $p.side, $p.entry_price, $p.quantity, $p.entry_fair, [Math]::Round([double]$(if ($null -ne $p.edge) { $p.edge } else { 0 }), 4), (OutcomeTxt $p)))
       }
     }
     # The ALL NO book's own open list still drives CLOSE bookkeeping below; keep it seeded
@@ -369,7 +372,7 @@ while ($true) {
         $knownClosed[$t.id] = $true
         $knownOpen.Remove($t.id) | Out-Null
         $col = if ([double]$t.pnl -gt 0) { 'Green' } else { 'Red' }
-        Line $col ("CLOSE {0} in={1} out={2} qty={3}  {4}  {5} [{6}]  live book cash `${7}" -f $t.market_id, $t.entry_price, $t.exit_price, $t.quantity, (MoneyTxt $t.pnl $false), (StakeTxt $t), $t.exit_reason, (BalTxt $nb.book.balance))
+        Line $col ("CLOSE {0} in={1} out={2} qty={3}  {4} [{5}]  live book cash `${6}" -f $t.market_id, $t.entry_price, $t.exit_price, $t.quantity, (MoneyTxt $t.pnl $false), $t.exit_reason, (BalTxt $nb.book.balance))
       }
     }
 
