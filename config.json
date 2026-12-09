@@ -10,7 +10,9 @@
   "max_position_pct": 0.95,
   "pos_cap_pct": 0.03,
   "order_pct_of_equity": 0.05,
+  "min_fair_entry": 0.5,
   "max_order_pct_of_cash": 0.06,
+  "_min_fair_entry_comment": "FAIR-VALUE GATE, CORRECTED FROM 0.70 (2026-12-08). Their code leaves this switched off by default, but a STALE value of 0.70 came across in state.json and was being read - so every candidate whose model fair value was below 0.70 was refused. Measured on 655 settled rows since 2026-12-01: the cohort that PASSED 0.70 was n=358, 62.3% win, +0.020 c/ct, +$7.69; the cohort it BLOCKED was n=297, 48.1% win, +0.029 c/ct, +$8.71 - the blocked half earned MORE. For the engine lane it is decisive: btc_1h_updown at fair<0.70 is n=64, +0.150 c/ct, +$9.54, t=2.48 (its only significant edge) vs n=57, +0.063, t=0.70 at fair>=0.70. The losing region is HIGH fair (0.80-0.90 = -$2.32), which the price dead zone 0.65-0.80 now handles. 0.50 keeps the flat sub-0.50 zone out while admitting the paying 0.50-0.70 band.",
   "_sizing_comment": "PERCENTAGE SIZING (2026-12-08, from the sibling lineage's audit). effectiveClip() used to return a FIXED $1.00 (ORDER_MAX_DOLLARS), which was dormant only while pos_cap_pct 3% sat below it - at $33 equity 3% = $0.99, so the constant was about to become the binding cap and freeze the book's size forever. Size is now order_pct_of_equity of cash, with max_order_pct_of_cash as a HARD COMPOSITE ceiling applied after every multiplier. That ceiling exists because multipliers stack: on the sibling book clip x lane override x learner boost composed to ~13% of cash and produced an 8-contract entry plus a 4-contract entry on the SAME KXBTCD ladder - both settled at 0 and cost -$6.68 (21% of cash) in one print. pos_cap_pct 3% and max_order_dollars still bind first and are unchanged.",
   "max_order_dollars": 5,
   "all_no": {

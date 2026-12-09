@@ -105,6 +105,23 @@ function minEdgeFor(strategy) {
   return DEFAULT_EDGE_FLOOR;
 }
 
+// GLOBAL DEAD ZONES (2026-12-08) — MEASURED ON THIS BOOK, NOT INHERITED.
+// 655 settled rows since 2026-12-01, by price actually paid (n / win% / cents-per-contract):
+//     0.15-0.20   6   0.0%   -0.172      <- never won a single ticket
+//     0.20-0.30  14  21.4%   -0.044      <- loses
+//     0.30-0.40  45  42.2%   +0.077
+//     0.40-0.50 146  47.9%   +0.022
+//     0.50-0.65 348  59.2%   +0.036      <- the engine, +$13.43 of the profit
+//     0.65-0.80  87  67.8%   -0.038      <- 67.8% win rate and STILL LOSES: the price demands
+//                                          72-77% to break even, so a high win rate is not enough
+//     0.80-1.01   9 100.0%   +0.160
+// Below 0.30 has never paid (0% and 21% win rates) and 0.65-0.80 is the breakeven trap. Together
+// they are 107 trades for -$5.11. A lane's own BAND_OVERRIDES still narrows further; these two are
+// the OUTER bound every lane inherits, applied before the per-lane band so nothing can widen past
+// them by having its own min/max.
+const GLOBAL_FLOOR = 0.30;
+const GLOBAL_SKIP = Object.freeze([[0.65, 0.80]]);
+
 // The one gate every entry path calls.
 //   check('btc_updown', 'NO', 0.62) -> { ok:false, reason:'edge_law: 0.62 ...' }
 function check(strategy, side, price) {
@@ -120,6 +137,24 @@ function check(strategy, side, price) {
   // SIDE BAN: a lane that is 0-for-N on one side must not buy it again.
   if (!allowsSide(strategy, side)) {
     return { ok: false, band, side_banned: true, reason: 'edge_law: ' + strategy + ' has never won a ' + String(side).toUpperCase() + ' ticket (see edge_law.js)' };
+  }
+  // GLOBAL FLOOR: below 0.30 this book has never paid, on any lane.
+  if (px < GLOBAL_FLOOR) {
+    return {
+      ok: false, band, global_floor: true,
+      reason: 'edge_law: ' + px.toFixed(2) + ' is below the ' + GLOBAL_FLOOR.toFixed(2) + ' global floor - ' +
+        'this book is 0% and 21% win rate below 0.30 (n=20, -$1.69), so no lane buys there',
+    };
+  }
+  // GLOBAL DEAD ZONE: 0.65-0.80 wins 67.8% of the time and still loses money.
+  for (const [lo, hi] of GLOBAL_SKIP) {
+    if (px >= lo && px < hi) {
+      return {
+        ok: false, band, global_skip: true,
+        reason: 'edge_law: ' + px.toFixed(2) + ' is in the global dead zone ' + lo.toFixed(2) + '-' + hi.toFixed(2) +
+          ' - 67.8% win rate there still nets -0.038 c/ct because the price needs 72-77% to break even',
+      };
+    }
   }
   // SKIP ZONE: a sub-band inside the lane's range that its own record says loses.
   if (band.skip) {
@@ -273,6 +308,7 @@ function qtyCapFor(strategy) {
 module.exports = {
   VERSION: '2026-12-01.2',
   CORE, BANDS, BAND_OVERRIDES, NO_SIDES, HOUR_BLOCK, QTY_CAP,
+  GLOBAL_FLOOR, GLOBAL_SKIP,
   EDGE_FLOORS, DEFAULT_EDGE_FLOOR,
   FEE_RATE, FEE_FLOOR,
   fee, breakeven, bandFor, minEdgeFor, check, paysAt,
