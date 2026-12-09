@@ -211,12 +211,21 @@ const accounts = {
 
 // APPLY THE LIVE KEY SLOT (2026-12-08). Done after the literal so the original credential stays the
 // declared, visible fallback instead of being overwritten in place.
+// BOTH ACCOUNTS, NOT JUST accounts.live (2026-12-09). get() calls raw('dry', ...) and readAcctFor()
+// returns null for any acctName !== 'live', so EVERY general signed call - market reads, position
+// reads, and the order POST path - resolves to accounts.dry. Rotating only accounts.live left the
+// account that actually trades on the OLD key. Measured: balanceDirect() (which hardcodes
+// accounts.live) returned HTTP 200 while get('/portfolio/balance') returned HTTP 401 IN THE SAME
+// PROCESS - the same key, the same pem, the same signature, two different account objects.
 if (ENV.KALSHI_LIVE_KEY_SLOT) {
   const before = accounts.live.keyId.slice(0, 8);
   accounts.live = keyFromSlot(ENV.KALSHI_LIVE_KEY_SLOT, accounts.live, 'live');
+  accounts.dry = keyFromSlot(ENV.KALSHI_LIVE_KEY_SLOT, accounts.dry, 'dry');
   if (accounts.live.key_slot) {
     console.log('[kalshi] LIVE signing key ROTATED: slot ' + accounts.live.key_slot +
-      ' (key ' + accounts.live.keyId.slice(0, 8) + '...) replaces ' + before + '...');
+      ' (key ' + accounts.live.keyId.slice(0, 8) + '...) replaces ' + before + '...' +
+      (accounts.dry.key_slot ? ' [also applied to accounts.dry, the account get()/raw() actually use]'
+        : ' [WARNING: accounts.dry did NOT rotate - signed get() calls will 401]'));
   }
 }
 
@@ -237,11 +246,16 @@ const SPARE_KEYS = [];
 for (const n of [3, 4, 5]) {
   const id = (ENV['KALSHI_KEY' + n + '_ID'] || '').trim();
   let pem = (ENV['KALSHI_KEY' + n + '_PRIVATE_KEY'] || '').trim();
-  if (!pem) {
+  // SAME HOLLOW-PEM BUG AS keyFromSlot (2026-12-09). This tested only `!pem`, and master.env carries
+  // KALSHI_KEY3/4/5_PRIVATE_KEY as the bare 27-character header "-----BEGIN PRIVATE KEY-----" with no
+  // body - truthy, so the PATH was never consulted and the spare was registered with a PEM that cannot
+  // sign. Every read routed to it then answered HTTP 401. Prefer the file whenever the inline value is
+  // not a usable key.
+  if (!isUsablePem(pem)) {
     const p = (ENV['KALSHI_KEY' + n + '_PRIVATE_KEY_PATH'] || '').trim();
     if (p) pem = readPemFile(p, path.dirname(MASTER_ENV_PATH));
   }
-  if (id && pem) SPARE_KEYS.push({ n: n, keyId: id, pem: pem });
+  if (id && isUsablePem(pem)) SPARE_KEYS.push({ n: n, keyId: id, pem: pem });
 }
 const USE_READ_KEY = /^(1|true|yes|on)$/i.test(String(ENV.USE_READ_KEY || process.env.USE_READ_KEY || '').trim());
 const READ_KEY_N = parseInt(ENV.KALSHI_READ_KEY || process.env.KALSHI_READ_KEY || '3', 10) || 3;
