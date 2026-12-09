@@ -6,6 +6,8 @@ node_modules/
 state.json
 server.lock
 server.lock.*
+account.lock
+account.lock.*
 .DS_Store
 state.backup.json
 state.json.tmp

@@ -35,6 +35,7 @@ const kalshi = require('./kalshi');
 const holdRule = require('./hold_rule');
 const EDGE_LAW = require('./edge_law');   // THE PRICE WALL (2026-12-01, see edge_law.js)
 const SINGLE_INSTANCE = require('./single_instance'); // ONE SERVER ONLY (2026-12-09, see single_instance.js)
+const ACCOUNT_LOCK = require('./account_lock'); // ONE BOOK PER ACCOUNT (2026-12-09, see account_lock.js)
 const kilo = require('./kilo');
 const brain = require('./brain_live');
 const perp = require('./perp_feed');
@@ -2069,6 +2070,24 @@ async function reconcilePositions() {
       log('position_adopted', { market_id: x.market_id, side: x.side, qty, entry, lane: laneName || 'adopted', close_time: q ? q.close_time : null });
     }
     if (adopted) { console.log('[reconcile] adopted ' + adopted + ' untracked exchange position(s)'); save(); }
+    // FOREIGN ACCOUNT SENTINEL (2026-12-09). Every position adopted here is one THIS BOOK DID NOT
+    // PLACE - which is exactly the operator's complaint: the phone showed wins the tape knew nothing
+    // about. Adoption used to be a quiet log line, so another machine's trading was invisible. It is
+    // now named out loud, with the remedy, because the only absolute fix is Kalshi-side (revoke that
+    // machine's API key). See account_lock.js.
+    if (adopted) {
+      const foreign = (state.live.positions || []).filter(p => p && (p.source === 'adopted' || p.host === 'reconcile'));
+      const res = ACCOUNT_LOCK.classifyForeign(state.live.positions || [], px);
+      const line = ACCOUNT_LOCK.sentinelLine(res, new Date().toISOString());
+      if (line) {
+        console.error('[account-sentinel] ' + line);
+        log('foreign_account_activity', {
+          count: res.foreignCount, lanes_affected: foreign.length,
+          markets: res.foreign.slice(0, 10).map(f => f.market_id + '|' + f.side),
+          remedy: 'revoke the other machine Kalshi API key; this book adopted what it did not place',
+        });
+      }
+    }
   } catch (e) { /* never let reconciliation break trading */ }
   finally { adoptBusy = false; }
   return adopted;
@@ -6027,10 +6046,33 @@ if (require.main === module) {
     } catch (e) { }
     console.log('[single-instance] acquired (pid ' + process.pid + ') -> ' + LOCK_FILE);
     process.on('exit', () => { try { lock.release(); } catch (e) { } });
-    boot().catch(e => {
-      console.error('[boot] Fatal error:', e.message, e.stack);
-      try { lock.release(); } catch (e2) { }
-      process.exit(1);
+    // ==========================================================================
+    // ONE BOOK PER ACCOUNT (2026-12-09). single_instance.js covers this MACHINE; this covers the
+    // ACCOUNT. Point KAI_ACCOUNT_LOCK at a SHARED path (network drive) for cross-machine teeth -
+    // with no shared path it degrades to local-only, and the true account-level lock is Kalshi-side:
+    // revoke the other machine's API key. See account_lock.js.
+    // ==========================================================================
+    const LEASE_FILE = process.env.KAI_ACCOUNT_LOCK || path.join(HERE, 'account.lock');
+    const LEASE_FORCE = String(process.env.KAI_FORCE_ACCOUNT || '') === '1';
+    ACCOUNT_LOCK.acquire(LEASE_FILE, { force: LEASE_FORCE, book: 'kai-live' }).then((lease) => {
+      if (!lease.ok) {
+        console.error('[account-lock] ' + ACCOUNT_LOCK.explain(lease));
+        try {
+          fs.appendFileSync(path.join(HERE, 'crash.log'),
+            new Date().toISOString() + ' pid=' + process.pid + ' ACCOUNT_LOCK_REFUSED ' + JSON.stringify(lease.holder || {}) + String.fromCharCode(10));
+        } catch (e) { }
+        process.exit(3);
+      }
+      console.log('[account-lock] acquired (machine ' + lease.machineId + ') -> ' + LEASE_FILE);
+      process.on('exit', () => { try { lease.release(); } catch (e) { } });
+      boot().catch(e => {
+        console.error('[boot] Fatal error:', e.message, e.stack);
+        try { lock.release(); } catch (e2) { }
+        process.exit(1);
+      });
+    }).catch((e) => {
+      console.error('[account-lock] acquire failed:', e && e.message ? e.message : e);
+      process.exit(3);
     });
   }).catch((e) => {
     console.error('[single-instance] acquire failed:', e && e.message ? e.message : e);

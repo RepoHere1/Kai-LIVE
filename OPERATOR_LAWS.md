@@ -231,6 +231,41 @@ silently stopped trading entirely. It was found only because the limit is now en
 **Runtime enforcement:** `single_instance.js` + `single_instance.test.js` (11 assertions covering
 every branch above, including "a stale release must never delete the current owner's lock").
 
+### ONE BOOK PER ACCOUNT — the cross-machine half (operator ruling 2026-12-09)
+
+The operator ruled: **this machine (Kai-LIVE, port 8788) owns the account**, the other machine is to be
+shut down, and a second machine must never trade the account again.
+
+**The honest limit, stated plainly: software on machine A can never stop machine B.** Three mechanisms,
+in order of strength (`account_lock.js`):
+
+1. **THE ONLY ABSOLUTE LOCK IS KALSHI-SIDE.** Revoke the other machine's API key in the Kalshi
+   dashboard. It then physically cannot sign an order. Everything else here is detection and
+   coordination around that fact — **not** a substitute for it.
+2. **THE LEASE** (`account.lock`) is real enforcement when the machines share a filesystem — point
+   `KAI_ACCOUNT_LOCK` at a network path. This machine's `D:\` is **local**, not shared, so with the
+   default path it is local-only. A fresh foreign lease refuses this book; a **stale** foreign lease
+   (3 min) does not hold the account forever.
+3. **THE SENTINEL** works with **no cooperation at all**, and is what actually answers the operator's
+   complaint. It compares the exchange's own record of what the account holds against this book's
+   **authorship**. A position this book merely *adopted* is by definition one we did **not** place, so
+   it counts as FOREIGN. Adoption used to be a quiet log line — which is exactly why
+   *"my phone got a slew of win notif and the tape here knows nothing of it"* was mysterious. It now
+   fires a named alarm, with the remedy, in `crash.log` and as `foreign_account_activity`.
+
+**Evidence this responds to, already written in the repo before the operator reported the symptom** —
+`kalshi.js`:
+
+> "it also competes with **ANOTHER MACHINE still using the same key** … **WIN notices for trades
+> neither book placed**"
+
+**Order of enforcement at boot** (each before `boot()`, so a refused instance does no work):
+`single_instance` (this machine) → `account_lock` (this account) → port bind → `boot()`.
+
+**Runtime enforcement:** `account_lock.js` + `account_lock.test.js` (a foreign fresh lease refuses; a
+stale foreign lease does not block forever; our own restart re-acquires; force overrides; release
+removes only our lease; a machine id is a stable hash, never a hostname).
+
 ## Pre-existing standing laws (unchanged)
 
 - **Operator button law (2026-10-27):** lane button push is immediate,

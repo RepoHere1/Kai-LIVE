@@ -84,6 +84,8 @@ node ledger.test.js           # ledger arithmetic
 node alpha_gate.test.js       # promotion gate
 node drawdown_brake.test.js   # sizing brake: shrinks risk, never blocks a lane
 node lane_kelly.test.js       # per-lane Kelly sizing chain
+node single_instance.test.js  # ONE SERVER ONLY: every refuse/take-over branch
+node account_lock.test.js     # ONE BOOK PER ACCOUNT: lease + foreign-trade sentinel
 ```
 
 ## Sizing law (2026-12-09) — per-lane Kelly + drawdown brake
