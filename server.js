@@ -1195,6 +1195,7 @@ const REHAB = require('./rehab').create({
   getTrades: () => (state.live && state.live.closed) || [],
   getRecords: () => state.runtime.rehab,
   getShadow: () => SHADOW_EVIDENCE,
+  since: (state.runtime && state.runtime.win_rate_since) || '2026-12-01',
   log: (k, o) => { try { log(k, o); } catch (e) {} },
 });
 // BOOT RE-DIAGNOSIS (2026-12-07). evaluate() is otherwise only called when a candidate is REFUTED -

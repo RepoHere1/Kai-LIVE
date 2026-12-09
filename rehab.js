@@ -37,6 +37,9 @@ const PROBATION_REFUTE_EV = -0.02;  // cohort EV at/below this halts the generat
 const PROBATION_GRADUATE_EV = 0.01; // cohort EV at/above this graduates it (1 contract, re-earning)
 const DISCHARGE_N = 20;             // ward cohort that can earn FULL SIZE back (law 2026-12-08)
 const DISCHARGE_EV = 0.04;          // c/ct the cohort must show to be discharged to full size
+// A lane whose OWN record clears size_law's STRONG bar is not in distress and must not be held at one
+// contract. Same bar the sizing law uses (t>=1.2), so the ward and the governor cannot disagree.
+const OWN_DISCHARGE_T = 1.2;
 const GEN_CAP = 5;                  // max retrofits per lane
 const REDIAGNOSE_MS = 60 * 1000;    // retrofit search is rate-limited
 const EDGE_BARS = [0, 0.02, 0.03, 0.05, 0.08, 0.10, 0.12, 0.15, 0.18, 0.20, 0.23, 0.26, 0.30];
@@ -59,6 +62,7 @@ function create(deps) {
   // result. A halted lane takes no live trades, so without these its record cannot grow and the
   // halt is permanent by construction. Live results still VETO (see liveOnly in searchDna).
   const getShadow = (deps && deps.getShadow) || (() => []);
+  const since = (deps && deps.since) || '2026-12-01';
   const log = (deps && deps.log) || (() => {});
   const num = (x) => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
   const closeTs = (t) => String(t.closed_at || t.exit_timestamp || '');
@@ -265,6 +269,38 @@ function create(deps) {
   // One place decides a ward lane's state from its OWN cohort. Called by evaluate() when a candidate
   // arrives AND by reconcile() on a clock, so a lane's fate never depends on a candidate showing up.
   function judgeWard(lane, r) {
+    // DISCHARGE ON THE LANE'S OWN RECORD (2026-12-09). The ward exists for lanes in DISTRESS, and it
+    // caps them at one contract. But a lane whose OWN settled record is strongly positive is not in
+    // distress - and holding it at one contract is exactly the "killed slowly" the law forbids.
+    // Measured live: btc_1h_updown sat "graduated" (max_qty 1) with a cohort of 48 at +1.66 c/ct while
+    // its own record since 2026-12-01 read n=124, +14.16 c/ct, t=3.28 - the book's single engine,
+    // clamped to one contract by the ward that was meant to protect it. The bar here is the same one
+    // size_law uses to call a lane STRONG (n>=20, ev>=4c/ct, t>=1.2), so nothing is let out that the
+    // sizing law would not already fund, and a bleeder (negative ev) can never clear it.
+    try {
+      // Judged on the same window as the book's headline stats (win_rate_since), never on the dead
+      // pre-December era - that contamination is what produced the fake +0.70c prior once already.
+      const ownAll = laneTrades(lane);
+      const own = since ? ownAll.filter((t) => String(t.opened || t.created_at || t.exit_timestamp || '') >= since) : ownAll;
+      if (own.length >= DISCHARGE_N) {
+        const ev = evOf(own);
+        const n2 = own.length;
+        let s = 0, ss = 0;
+        for (const t of own) { const x = num(t.pnl); s += x; ss += x * x; }
+        const mean = s / n2;
+        const varr = n2 > 1 ? Math.max(0, (ss - n2 * mean * mean) / (n2 - 1)) : 0;
+        const se = varr > 0 ? Math.sqrt(varr / n2) : 0;
+        const t = se > 0 ? mean / se : 0;
+        if (ev >= DISCHARGE_EV && t >= OWN_DISCHARGE_T && r.status !== 'discharged') {
+          r.status = 'discharged';
+          r.discharged_at = new Date().toISOString();
+          r.discharge_reason = 'own record: n=' + n2 + ' ev=' + Number(ev.toFixed(4)) + ' t=' + Number(t.toFixed(2));
+          r.cohort_n = n2; r.cohort_ev = Number(ev.toFixed(4));
+          log('rehab_discharged', { lane, gen: r.gen, cohort_n: n2, cohort_ev: r.cohort_ev, t: Number(t.toFixed(2)), reason: 'own record cleared the strong bar - full size restored' });
+          return verdictOf(lane, r);
+        }
+      }
+    } catch (e) { }
     const cohort = cohortOf(lane, r);
     const ev = evOf(cohort);
     r.cohort_n = cohort.length; r.cohort_ev = Number(ev.toFixed(4));

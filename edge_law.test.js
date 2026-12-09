@@ -52,7 +52,18 @@ assert.strictEqual(law.check('generic', 'YES', 0.30).ok, true, '0.30 must pass')
 // --- the paying zone passes -------------------------------------------------
 assert.strictEqual(law.check('btc_updown', 'NO', 0.35).ok, true, 'btc 0.35 must pass');
 assert.strictEqual(law.check('xrp_updown', 'NO', 0.45).ok, true, 'xrp 0.45 must pass');
-assert.strictEqual(law.check('eth_1h_updown', 'YES', 0.35).ok, true, 'eth_1h 0.35 must pass');
+// eth_1h USED to be asserted at 0.35 as payable. On the live ledger since 2026-12-01 that zone is
+// +3.4 c/ct over n=5 (thin, untouched) while 0.40-0.55 is -11.21 c/ct over n=38 (t=-1.33) - the lane's
+// real bleed. 0.55+ is where it pays (+10.4 at 0.55-0.60, +33.3 at 0.65-0.70). Replay: +$4.26.
+assert.strictEqual(law.check('eth_1h_updown', 'YES', 0.35).ok, true, 'eth_1h 0.35 stays open (thin, not proven bad)');
+assert.strictEqual(law.check('eth_1h_updown', 'YES', 0.42).ok, false, 'eth_1h 0.42 is inside its measured bleed 0.40-0.55');
+assert.strictEqual(law.check('eth_1h_updown', 'NO', 0.50).ok, false, 'eth_1h 0.50 is inside its measured bleed');
+assert.strictEqual(law.check('eth_1h_updown', 'NO', 0.54).ok, false, 'eth_1h 0.54 is the top of the bleed');
+assert.strictEqual(law.check('eth_1h_updown', 'NO', 0.56).ok, true, 'eth_1h 0.56 is where it pays (+10.4 c/ct)');
+// hyperliquid_updown wins on CHEAP tickets and dies at 0.50-0.55: n=12, 33.3% win, -18.33 c/ct, t=-1.31
+assert.strictEqual(law.check('hyperliquid_updown', 'NO', 0.52).ok, false, 'hyperliquid 0.52 is its worst cell');
+assert.strictEqual(law.check('hyperliquid_updown', 'NO', 0.48).ok, true, 'hyperliquid 0.48 pays (+13.1 c/ct)');
+assert.strictEqual(law.check('hyperliquid_updown', 'NO', 0.62).ok, true, 'hyperliquid 0.62 pays (+7.4 c/ct)');
 
 // --- NOT retired any more: these two lanes lost to HOURS, not to strategy -----
 // maker_harvester: -$24.11 overall, but +$16 once its losing hours are masked and

@@ -157,4 +157,31 @@ function sickLane(n) {
   console.log('  reconcile discharges on the clock: ok');
 })();
 
+(() => {
+  // 7) DISCHARGE ON THE LANE'S OWN RECORD (2026-12-09). A lane whose own settled window clears the
+  //    STRONG bar (n>=20, >=4 c/ct, t>=1.2) is NOT in distress - holding it at one contract is the
+  //    "killed slowly" the law forbids. This is the bug that clamped the book's engine lane
+  //    (btc_1h_updown, +14.16 c/ct, t=3.28) to ONE contract.
+  const recs = { engine: { status: 'graduated', gen: 1, failed_dnas: [],
+    dna: { edge_bar: 0, price_min: 0, price_max: 1, side: null }, treated_at: iso(T0 - 5000) } };
+  const trades = [];
+  for (let i = 0; i < 40; i++) trades.push({ strategy: 'engine', edge_at_entry: 0.2, entry_price: 0.55,
+    pnl: (i % 6 === 0) ? -0.55 : 0.45, opened: iso(T0 + i * 1000), closed_at: iso(T0 + i * 1000 + 500) });
+  const g = mk(trades, recs);
+  const v = g.reconcile().filter((o) => o.lane === 'engine')[0];
+  assert.strictEqual(recs.engine.status, 'discharged', 'a strongly positive own record must be discharged');
+  assert.strictEqual(v.max_qty, null, 'and must carry no ward ceiling');
+
+  // ...but a BLEEDER can never clear it, however long its record.
+  const bad = { status: 'graduated', gen: 1, failed_dnas: [],
+    dna: { edge_bar: 0, price_min: 0, price_max: 1, side: null }, treated_at: iso(T0 - 5000) };
+  const recs2 = { bleeder: bad };
+  const losers = [];
+  for (let i = 0; i < 40; i++) losers.push({ strategy: 'bleeder', edge_at_entry: 0.2, entry_price: 0.55,
+    pnl: (i % 6 === 0) ? 0.45 : -0.55, opened: iso(T0 + i * 1000), closed_at: iso(T0 + i * 1000 + 500) });
+  mk(losers, recs2).reconcile();
+  assert.notStrictEqual(bad.status, 'discharged', 'a negative record must never be discharged');
+  console.log('  own-record discharge frees the earner, never the bleeder: ok');
+})();
+
 console.log('REHAB V2 TESTS PASS - hospital law (2026-12-08): no lane is ever killed');

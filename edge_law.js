@@ -247,8 +247,21 @@ const BAND_OVERRIDES = Object.freeze({
   eth_updown: Object.freeze({ min: 0.15, max: 0.99, sides: Object.freeze(['NO']) }),
   xrp_updown: Object.freeze({ min: 0.15, max: 0.99, skip: Object.freeze([[0.35, 0.40]]) }),
   btc_1h_updown: Object.freeze({ min: 0.15, max: 0.99, sides: Object.freeze(['NO']) }),
-  eth_1h_updown: Object.freeze({ min: 0.15, max: 0.99 }),
-  hyperliquid_updown: Object.freeze({ min: 0.15, max: 0.99 }),
+  // ETH 1H: this lane's money is ABOVE 0.55 and its bleed is BELOW it. Own settled ledger since
+  // 2026-12-01, by 5c band:
+  //     0.30-0.40  n= 5    +3.4 c/ct  +$0.17   (thin, left alone)
+  //     0.40-0.45  n= 6    -9.0 c/ct  -$0.54   <- skipped
+  //     0.45-0.50  n=21   -14.1 c/ct  -$2.96   <- skipped (t=-1.33)
+  //     0.50-0.55  n=11    -6.9 c/ct  -$0.76   <- skipped
+  //     0.55-0.60  n=12   +10.4 c/ct  +$1.25
+  //     0.65-0.70  n= 3   +33.3 c/ct  +$1.00
+  // The lane is not broken - it was buying the middle of the book where the fee eats it. Replay on
+  // the same 527 trades: this skip alone is +$4.26.
+  eth_1h_updown: Object.freeze({ min: 0.15, max: 0.99, skip: Object.freeze([[0.40, 0.55]]) }),
+  // HYPERLIQUID: 0.50-0.55 is its worst cell - n=12, 33.3% win, -18.33 c/ct, -$2.20 (t=-1.31) - while
+  // 0.45-0.50 is +13.1 and 0.60-0.65 is +7.4. Replay: +$2.20. Its 0.65-0.80 is already refused by the
+  // global dead zone, so this is the only gap left. NOTE the shape: this lane wins on CHEAP tickets.
+  hyperliquid_updown: Object.freeze({ min: 0.15, max: 0.99, skip: Object.freeze([[0.50, 0.55]]) }),
   hyperliquid_1h_updown: Object.freeze({ min: 0.15, max: 0.99, sides: Object.freeze(['NO']) }),
   all_no_markets: Object.freeze({ min: 0.15, max: 0.99 }),
   // NOT RETIRED ANY MORE (2026-12-01, operator: "no retiring, you analyze and
