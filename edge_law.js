@@ -300,11 +300,17 @@ function allowsSide(strategy, side) {
   if (!banned) return true;
   return banned.indexOf(String(side || '').toUpperCase()) < 0;
 }
+// NO HOUR BLOCKING (OPERATOR LAW 2026-12-08). This used to consult HOUR_BLOCK, a per-lane mask
+// derived from the PAPER book and never re-derived here. It always answers false now: an hour can
+// never veto a trade. If a mask is ever put back into the table, the attempt is logged and ignored -
+// the cure for a bad hour is smaller size (hour_law.js), never a closed hour.
 function hourBlockedFor(strategy, utcHour) {
   const h = HOUR_BLOCK[String(strategy || '')];
-  if (!h) return false;
-  const hr = Number(utcHour);
-  return Number.isFinite(hr) && h.indexOf(hr) >= 0;
+  if (h && h.length) {
+    console.error('[edge_law] LAW VIOLATION ATTEMPT: HOUR_BLOCK mask for ' + strategy + ' ' +
+      JSON.stringify(h) + '. OPERATOR_LAWS 2026-12-08 forbids hour blocking - ignored.');
+  }
+  return false;
 }
 function qtyCapFor(strategy) {
   const c = QTY_CAP[String(strategy || '')];

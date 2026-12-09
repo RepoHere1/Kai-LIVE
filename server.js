@@ -1243,6 +1243,14 @@ if (wardTimer.unref) wardTimer.unref();
 try {
   if (state.runtime) REHAB.setEnforce(state.runtime.rehab_dna_enforce !== false);
 } catch (e) { }
+// HOUR LAW (OPERATOR LAW 2026-12-08): "there is no such thing as hour blocking, we cure it with
+// smarter to overcome any hour issue." This module never refuses a trade - it measures each UTC hour
+// on the book's own settled rows and SHRINKS a toxic one. Built before the engine so the entry path
+// can ask it for a weight, and fed the same settled ledger every other governor reads.
+const HOUR_LAW = require('./hour_law').create({
+  getTrades: () => (state.live && state.live.closed) || [],
+  since: (state.runtime && state.runtime.win_rate_since) || '2026-12-01',
+});
 const ALPHA = require('./alpha_gate').create({
   getTrades: () => (state.live && state.live.closed) || [],
   rehab: REHAB,
@@ -1286,6 +1294,9 @@ const LO = require('./live_engine').create({
   shadowOpen: (o) => { try { return CALIB.shadowOpen(o); } catch (e) { return false; } },
   spotPrice: (asset) => { const s = spot[asset]; return s && Number.isFinite(s.price) ? s.price : null; },
   hourBlocked: () => hourBlockedUtc(),
+  // HOUR EDGE GOVERNOR (OPERATOR LAW 2026-12-08). The entry path never blocks an hour; it prices it.
+  // Wired here so the engine owns no hour table of its own - hour_law.js measures the book.
+  hourWeightFor: (laneName, utcHour) => { try { return HOUR_LAW.weightFor(laneName, utcHour); } catch (e) { return 1; } },
 });
 BOOTMARK('live_engine_ready');
 let saveTimer = null;
@@ -3850,6 +3861,8 @@ if (p === '/api/calibration') {
   // MEDICAL INTERVENTION, VISIBLE: what the rehab unit is doing to each
   // refuted lane (generation, entry DNA, probation cohort, halt reason).
   if (p === '/api/rehab') return json(res, REHAB.report());
+  if (p === '/api/hours') return json(res, HOUR_LAW.report());
+
   if (p === '/api/ops/seed-cash' && method === 'POST') {
     // OPERATOR OVERRIDE: allow the engine to size orders using a known-good
     // cash figure when the LIVE key is rate-throttled or fetch-layer rot
@@ -5071,15 +5084,24 @@ async function runAllNoEngine() {
 }
 
 // ---------------------------------------------------------------------------
-// TRADING-HOURS LAW (2026-11-08) — detective own-db evidence: hours 21Z and
-// 23Z are toxic expectancy cells; 07Z/09Z the positive ones. Entries in
-// blocked hours are refused (and still SHADOWED, so the law itself stays
-// measurable). Config: state.runtime.trading_hours = { blocked_utc: [...] };
-// an empty array disables the law.
+// NO HOUR BLOCKING (OPERATOR LAW 2026-12-08). This function used to REFUSE entries in blocked hours
+// and it carried a `[21, 23]` DEFAULT, so a book whose config simply lacked trading_hours was
+// silently shutting two hours off. Both are now forbidden. It returns null unconditionally: the
+// clock is a PRICE, not a gate (see hour_law.js, which shrinks a toxic hour instead of closing it).
+// A non-empty blocked_utc in config is a LAW VIOLATION - it is ignored here and logged so the
+// attempt cannot be made quietly.
 function hourBlockedUtc() {
-  const th = (state.runtime && state.runtime.trading_hours) || {};
-  const arr = Array.isArray(th.blocked_utc) ? th.blocked_utc.map(Number).filter(Number.isFinite) : [21, 23];
-  return arr.includes(new Date().getUTCHours()) ? arr : null;
+  try {
+    const th = (state.runtime && state.runtime.trading_hours) || {};
+    const arr = Array.isArray(th.blocked_utc) ? th.blocked_utc.map(Number).filter(Number.isFinite) : [];
+    if (arr.length) {
+      log('hour_law_violation_ignored', {
+        blocked_utc: arr,
+        note: 'OPERATOR LAW 2026-12-08: there is no such thing as hour blocking. Ignored. Cure the hour with hour_law.js sizing instead.',
+      });
+    }
+  } catch (e) { }
+  return null;
 }
 
 // ASSET+WINDOW KEY for the all-no correlation cap (2026-11-13, Mirror twin):

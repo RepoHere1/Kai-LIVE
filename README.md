@@ -20,6 +20,13 @@ Node.js, zero build step, one process, one port: **8788**.
    over `DISCHARGE_N` trades it is *discharged back to full size*. Enforced by
    `edge_law.bandFor()` (can never return `null`), `rehab.release()` (no halt
    path exists), and `lane_law.test.js` (12 doomed lanes, 0 killed).
+4. **NO HOUR BLOCKING — the clock is a price, not a gate** (2026-12-08). No UTC
+   hour may be refused, masked or disabled, book-wide or per lane. Each hour is
+   measured on its own settled rows and a toxic one trades at 40% size
+   (`hour_law.js`, `W_TOXIC`) — never at zero contracts. Enforced by
+   `edge_law.hourBlockedFor()` returning `false` unconditionally,
+   `server.hourBlockedUtc()` returning `null` unconditionally, and
+   `hour_law.test.js` (23 lanes × 24 hours, none refusable).
 
 Removal or change of any of these requires the operator's express written order.
 

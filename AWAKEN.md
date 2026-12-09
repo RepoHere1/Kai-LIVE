@@ -3,6 +3,24 @@
 This folder is **real money**. The full awakening document lives in the other repo:
 `Kai-Mirror\AWAKEN.md`. Read that one first; this file is what is specific to LIVE.
 
+## LAW 2026-12-08 — NO HOUR BLOCKING. THE CLOCK IS A PRICE, NOT A GATE.
+
+**There is no such thing as hour blocking.** No UTC hour may be refused, masked or switched off, for
+the whole book or for one lane. Operator, verbatim: *"also matter of LAW there is no such thing as
+hour blocking, we cure it with smarter to overcome any hour issue."*
+
+Why: on 662 settled rows the four blocked hours (0, 4, 7, 20Z) **out-earned** the allowed ones —
++0.054 c/ct vs +0.029. 20Z was the best hour in the book (n=36, 69.4%, t=1.99) and it was off.
+
+The cure is `hour_law.js` — the HOUR EDGE GOVERNOR. Each hour (and each `lane|hour`) is measured on
+its own settled rows; a toxic hour trades at **40% size**, a weak one 70%, everything else full. It is
+**clamp only**: shrink, never block, never zero. A bad hour is survived at minimum cost and measured
+continuously, then gets its size back automatically. See `/api/hours`.
+
+Enforced: `edge_law.hourBlockedFor()` → always `false`; `server.hourBlockedUtc()` → always `null`
+(its old hidden `[21,23]` default is gone); no hour veto remains in `live_engine`; `hour_law.test.js`
+proves 23 lanes × 24 hours are none of them refusable.
+
 ## LAW 2026-12-08 — NO LANE KILLING. HOSPITAL, CURE, RETURN.
 
 Before you tune anything here: **you may not kill a lane.** Not by retiring it, not by zeroing it,

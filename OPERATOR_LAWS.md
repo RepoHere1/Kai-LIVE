@@ -34,6 +34,47 @@ by entry cost. The product is EVIDENCE — settled facts that calibrate the
 vaccine, graduate the certainty lane, and feed the super-detective. Wins are
 the byproduct of knowing what not to do.
 
+## LAW 2026-12-08 — NO HOUR BLOCKING. EVER. CURE IT WITH SMARTER. (operator express order)
+
+**The clock is not a gate.** No hour of the UTC day may be refused, masked, "toxic-listed",
+shadowed-instead, or disabled — for the whole book or for one lane. The operator's words: *"also
+matter of LAW there is no such thing as hour blocking, we cure it with smarter to overcome any hour
+issue."*
+
+**Why.** Measured on 662 settled rows since 2026-12-01, the four globally blocked hours OUT-EARNED
+the hours that were allowed:
+
+| cohort | n | win% | c/ct | net |
+|---|---|---|---|---|
+| blocked (0, 4, 7, 20Z) | 90 | 54.4% | **+0.054** | +$5.15 |
+| allowed | 572 | 56.6% | +0.029 | +$17.66 |
+
+**20Z was the best hour in the whole book** (n=36, 69.4% win, +0.148 c/ct, t=1.99) and 00Z second
+(n=22, +0.154) — both switched off. Only 04Z and 07Z genuinely lost, 32 trades bundled with 58
+profitable ones. A calendar mask cannot see that; it was cancelling the winners with the losers and
+calling it risk management.
+
+**The cure is measurement, not prohibition.** Every hour is priced by
+`hour_law.js` — the **HOUR EDGE GOVERNOR**:
+
+- Each UTC hour (and each `lane|hour` pair) is measured on its own settled rows.
+- A toxic hour earns **smaller size** (`W_TOXIC` = 0.40), a weak one `W_WEAK` = 0.70, everything else
+  full weight. It is **CLAMP ONLY**: it shrinks, it never blocks, and it never returns zero — a lane
+  at one contract is still trading and still buying the evidence that can promote the hour.
+- Thresholds demand `MIN_N` settled trades and `TOXIC_T` before a single contract is withheld, so no
+  hour is ever downsized on three lucky losses.
+- A bad hour is therefore *survived at minimum cost and measured continuously*, and the moment its
+  record turns it gets its size back with no one having to remember to switch it on again.
+
+**What is forbidden:**
+- `trading_hours.blocked_utc` with anything in it (and the code no longer carries a `[21,23]` default).
+- `edge_law.HOUR_BLOCK` / any per-lane hour mask.
+- `hour_blocked_refused` as a refusal reason. It may only ever be a log of a law violation.
+
+**Runtime enforcement:** `edge_law.hourBlockedFor()` returns `false` unconditionally;
+`server.hourBlockedUtc()` returns `null` unconditionally; `live_engine` has no hour veto left in the
+entry path; `hour_law.test.js` proves no hour is blocked and every hour is priced above zero.
+
 ## LAW 2026-12-08 — NO LANE KILLING. HOSPITAL, CURE, RETURN. (operator express order)
 
 **A lane is never retired, disabled, switched off, or abandoned by an AI. EVER.** Not by

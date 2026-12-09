@@ -919,15 +919,12 @@ function pendingExposure() {
         });
       } catch (e) { }
     };
-    // TRADING-HOURS LAW (2026-11-08, detective own-db evidence): hours 21Z
-    // and 23Z are toxic expectancy cells. Blocked-hour entries are refused -
-    // but still SHADOWED, so the law itself stays measurable by the ledger.
+    // NO HOUR BLOCKING (OPERATOR LAW 2026-12-08). This used to REFUSE every entry in a "blocked" UTC
+    // hour. It cannot any more - the hour is priced in the sizing block instead (hour_law.js). The
+    // check stays only as a tripwire: hourBlocked() is law-bound to return null, and if it ever
+    // returns a list again a law violation is logged rather than obeyed.
     if (deps.hourBlocked && deps.hourBlocked()) {
-      shadowThis();
-      ls.skips++;
-      ls.last_skip = 'trading-hours law: blocked UTC hour ' + new Date().getUTCHours() + 'Z';
-      log('hour_blocked_refused', { lane: lane.name, ticker: q.ticker, hour: new Date().getUTCHours() });
-      return null;
+      log('hour_law_violation_ignored', { lane: lane.name, ticker: q.ticker, hour: new Date().getUTCHours(), note: 'entry NOT refused: hour blocking is forbidden by OPERATOR LAW 2026-12-08' });
     }
     // TRANSMISSION GATE (operator order 2026-11-08): live order transmission
     // to Kalshi is OFF. The decision pipeline stays fully warm - every entry
@@ -1091,12 +1088,11 @@ function pendingExposure() {
       log('edge_ceiling_refused', { lane: lane && lane.name, ticker: q.ticker, side, price: px, edge: Number(edge), cap: CLAIMED_EDGE_CAP });
       return null;
     }
-    // LANE-SCOPED HOUR LAW (2026-12-01): one global hour list cannot be right for
-    // every lane (05Z pays for eth_1h_updown and loses for xrp_updown), so each
-    // lane also carries its own measured toxic hours.
+    // NO HOUR BLOCKING (OPERATOR LAW 2026-12-08). The lane-scoped hour law used to refuse an entry
+    // here. The clock is now a PRICE: the hour's measured expectancy shrinks the order below, on its
+    // own settled rows, and NEVER closes the hour. hourBlockedFor() is law-bound to return false.
     if (EDGE_LAW.hourBlockedFor(lane && lane.name, new Date().getUTCHours())) {
-      ls.skips++; ls.last_skip = 'lane hour law: ' + new Date().getUTCHours() + 'Z is a measured loss hour for this lane';
-      return null;
+      log('hour_law_violation_ignored', { lane: lane && lane.name, hour: new Date().getUTCHours(), note: 'lane hour mask was set - entry NOT refused' });
     }
     // ---- INTELLIGENT STAKING (2026-12-01, ported from the DRY book) ------------
     // Price-driven sizing (qty = budget / price) hands the MOST contracts to the
@@ -1218,6 +1214,27 @@ function pendingExposure() {
       if (governed < qty) {
         log('lane_edge_governor', { lane: lane && lane.name, ticker: q.ticker, wanted: qty, allowed: governed, weight: laneWeight, price: px });
         qty = governed;
+      }
+    }
+    // HOUR EDGE GOVERNOR (OPERATOR LAW 2026-12-08, from hour_law.js). "There is no such thing as
+    // hour blocking, we cure it with smarter to overcome any hour issue." The hour of entry is
+    // measured on its own settled rows - and on its own lane|hour rows when those have the evidence -
+    // and a toxic hour trades at 40% size instead of being switched off. CLAMP ONLY: it can shrink an
+    // order, never add one, and never returns zero, so the hour keeps trading at a one-contract
+    // minimum and keeps buying the rows that can restore its weight. See hour_law.js for thresholds.
+    const utcHour = new Date().getUTCHours();
+    if (deps.hourWeightFor) {
+      try {
+        const hourWeight = Number(deps.hourWeightFor(lane && lane.name, utcHour));
+        if (Number.isFinite(hourWeight) && hourWeight < 1 && qty > 1) {
+          const pruned = SIZE_LAW.applyWeight(qty, hourWeight);
+          if (pruned < qty) {
+            log('hour_edge_governor', { lane: lane && lane.name, ticker: q.ticker, hour: utcHour, wanted: qty, allowed: pruned, weight: hourWeight, price: px });
+            qty = pruned;
+          }
+        }
+      } catch (e) {
+        try { log('hour_governor_failed', { lane: lane && lane.name, err: String(e && e.message || e) }); } catch (e2) { }
       }
     }
     // BALANCE SELF-AWARENESS (2026-12-01): every entry is sized from real-time cash,
