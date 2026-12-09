@@ -79,12 +79,7 @@
   "min_tau_sec": 5,
   "min_kelly": 0.00005,
   "trading_hours": {
-   "blocked_utc": [
-    0,
-    20,
-    4,
-    7
-   ],
+   "blocked_utc": [],
    "good_utc": [
     23,
     5,
@@ -92,7 +87,8 @@
     21,
     16,
     12
-   ]
+   ],
+   "_comment": "HOURS UNBLOCKED 2026-12-08 (operator: dont block hours ever; and later: trade more not less). The four blocked hours were MEASURED on 662 settled rows since 2026-12-01 and the blocked cohort OUT-EARNED the allowed hours per contract: 90 trades, 54.4% win, +0.054 c/ct, +.15 versus +0.029 c/ct across the 572 allowed trades. 20Z alone is the best hour in the book (n=36, 69.4% win, +0.148 c/ct, t=1.99) and 00Z is next (n=22, +0.154, +.30) - both were switched off. Only 04Z (-.23, t=-1.50) and 07Z (-.24) actually lose, and they are 32 trades against the 58 profitable ones they were bundled with. Selection now belongs to the price floor, the global dead zone, min_fair_entry and the lane governor; the clock is not a gate."
   },
   "alpha_clamp": false,
   "anti_stack_cap": 12,

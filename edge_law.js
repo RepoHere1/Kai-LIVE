@@ -263,27 +263,16 @@ const NO_SIDES = Object.freeze({
   btc_updown: Object.freeze(['YES']),
   hyperliquid_updown: Object.freeze(['YES']),
 });
-// UTC hours that lane's own settled record says lose, on top of the global
-// trading-hours law. Lane-scoped because 05Z is +$1.41 for eth_1h_updown and
-// -$3.05 for xrp_updown - one global list cannot be right for both.
-//
-// DERIVED IN THE RIGHT ORDER (2026-12-01, second pass). The first pass computed
-// these from the WHOLE history, then applied them alongside the price wall - and
-// that was wrong, because the wall changes which hours are toxic. certainty's 04Z
-// is -$11.93 across all its tickets but +$1.07 once its rich tickets are banned;
-// masking it was deleting profit. So every mask below is derived from the trades
-// that SURVIVE the price wall and side ban, and certainty therefore needs NO mask
-// at all. Rule: mutually, n >= 4 settled survivors AND net <= -$1.00.
-const HOUR_BLOCK = Object.freeze({
-  all_no_markets: Object.freeze([9]),                               // survivors -$0.70 -> +$1.11
-  xrp_updown: Object.freeze([5, 16, 17]),                            // +$14.25 -> +$19.95
-  btc_updown: Object.freeze([8, 17, 21]),                            // +$13.61 -> +$17.86
-  eth_1h_updown: Object.freeze([10, 11]),                            // +$6.09 -> +$8.76
-  hyperliquid_updown: Object.freeze([2, 18, 23]),                    // +$10.69 -> +$14.84
-  // the two lanes that were wrongly retired: everything wrong with them was hours
-  maker_harvester: Object.freeze([1, 3, 6, 9, 10, 11, 13, 15, 16, 17, 19]), // -$24.11 -> +$17.39
-  lottery: Object.freeze([4, 5, 18, 19]),                            // -$36.77 -> +$35.52 (post-wall)
-});
+// EMPTIED 2026-12-08 — the operator has now said this twice: "dont block hours ever, adj the code
+// to make money" and then "trade more not less". A mask does not make a lane better, it makes it
+// silent, and on this book it was silencing the BEST hours: over 662 settled rows since 2026-12-01
+// the four globally blocked hours returned +0.054 c/ct against +0.029 for the hours that were
+// allowed, with 20Z the single best hour in the book (n=36, 69.4% win, +$5.32, t=1.99) and 00Z next
+// (+$4.30). The per-lane masks here were derived from the paper book and had never been re-derived
+// on this one. Selection now lives where it can be measured per trade: the GLOBAL_FLOOR, the
+// GLOBAL_SKIP dead zone, min_fair_entry, the price wall and the lane edge governor. The mechanism is
+// kept wired and tested so it cannot be quietly repopulated.
+const HOUR_BLOCK = Object.freeze({});
 // Hard contract ceilings where sizing, not selection, was the leak.
 const QTY_CAP = Object.freeze({
   certainty: 2,          // qty<=4 +$13.09, qty>=5 -$53.82

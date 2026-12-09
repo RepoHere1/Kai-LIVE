@@ -65,10 +65,19 @@ assert.strictEqual(law.check('maker_harvester', 'NO', 0.30).ok, false, 'maker_ha
 assert.strictEqual(law.check('lottery', 'NO', 0.75).ok, false, 'lottery 0.75 is inside the global dead zone');
 assert.strictEqual(law.check('lottery', 'NO', 0.90).ok, false, 'lottery 0.90 no longer in its paying band');
 // their hours are the fix, and they are lane-specific
-assert.strictEqual(law.hourBlockedFor('lottery', 5), true, 'lottery blocked at 05Z (-$31.52 n=8)');
-assert.strictEqual(law.hourBlockedFor('lottery', 20), false, 'lottery allowed at 20Z (+$13.97)');
-assert.strictEqual(law.hourBlockedFor('maker_harvester', 19), true, 'harvester blocked at 19Z (-$8.26)');
-assert.strictEqual(law.hourBlockedFor('maker_harvester', 4), false, 'harvester allowed at 04Z (+$4.13)');
+// --- NO HOUR IS EVER BLOCKED (operator order 2026-12-08, twice) ---------------
+// This block used to assert the opposite (lottery blocked at 05Z, harvester at 19Z, xrp at 05Z...).
+// Those masks came from the PAPER book and had never been re-derived here; measured on this book the
+// four globally blocked hours out-earned the allowed ones (+0.054 vs +0.029 c/ct) and 20Z was the
+// best hour in the book. The mechanism stays wired so the masks cannot be quietly repopulated.
+for (const lane of ['all_no_markets', 'xrp_updown', 'btc_updown', 'eth_1h_updown',
+                    'hyperliquid_updown', 'maker_harvester', 'lottery', 'certainty', 'btc_1h_updown']) {
+  for (let h = 0; h < 24; h++) {
+    assert.strictEqual(law.hourBlockedFor(lane, h), false, lane + ' must not block ' + h + 'Z');
+  }
+}
+assert.deepStrictEqual(Object.keys(law.HOUR_BLOCK), [], 'HOUR_BLOCK must stay empty');
+assert.strictEqual(law.hourBlockedFor('xrp_updown', 'abc'), false, 'a garbage hour is not blocked');
 // lane masks must not leak across lanes
 assert.strictEqual(law.hourBlockedFor('btc_updown', 5), false, 'btc not blocked by lottery\'s mask');
 assert.strictEqual(law.hourBlockedFor('lottery', 8), false, 'lottery not blocked by btc\'s mask');
@@ -131,11 +140,9 @@ assert.strictEqual(law.check('all_no_markets', 'NO', 0.46).ok, true, 'all_no 0.4
 assert.strictEqual(law.check('all_no_markets', 'NO', 0.29).ok, false, 'all_no 0.29 is below the global floor');
 assert.strictEqual(law.check('all_no_markets', 'NO', 0.10).ok, false, 'all_no 0.10 is below the global floor');
 
-// --- lane-scoped hours: 05Z is +$1.41 for eth_1h but -$3.05 for xrp --------
-assert.strictEqual(law.hourBlockedFor('xrp_updown', 5), true, 'xrp blocked at 05Z');
-assert.strictEqual(law.hourBlockedFor('eth_1h_updown', 5), false, 'eth_1h allowed at 05Z');
-assert.strictEqual(law.hourBlockedFor('certainty', 18), false, 'certainty allowed at 18Z (+$4.68)');
-assert.strictEqual(law.hourBlockedFor('btc_updown', 4), false, 'no lane-wide block for btc');
+// --- lane-scoped hours: superseded by the no-hour-block order above ---------
+// (formerly: xrp blocked at 05Z, eth_1h allowed at 05Z, ...). No lane carries a mask now; the
+// exhaustive loop further up already proves it for every lane and every hour of the day.
 
 // --- certainty sizing: the leak was SIZE, not selection -------------------
 assert.strictEqual(law.qtyCapFor('certainty'), 2, 'certainty capped at 2 contracts');
