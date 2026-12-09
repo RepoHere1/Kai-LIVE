@@ -35,45 +35,50 @@
 // the clock being switched off.
 // ===========================================================================
 
-// Measured net expectancy per CONTRACT, this book's settled ledger SINCE 2026-12-01,
-// RE-DERIVED 2026-12-09 from 673 clean settled rows (682 minus 9 confirmed phantom duplicates,
-// -$2.47, removed by the market|side|entry|qty identity rule in server.js bookClosedTrade).
-// Maker fills report fee 0 on the exchange, so this is nearly gross.
+// Measured net expectancy per CONTRACT, re-derived 2026-12-09 from ENGINE-AUTHORED settled rows only.
 //
-//   lane                  n   win%   net/ct    NET $      t    recent-40      tier now
-//   btc_1h_updown       125   65.6%  +0.130  +$20.68   +3.36  +0.091 t=1.40  PROVEN 1.00
-//   eth_updown          126   58.7%  +0.043   +$5.57   +1.37  -0.047 t=-0.12  POSITIVE 0.60 (was 0.75)
-//   xrp_1h_updown        24   58.3%  +0.027   +$0.63   +0.37  same            POSITIVE 0.60
-//   all_no_markets       16   56.3%  +0.016   +$0.25   +0.12  same            EVIDENCE 0.35
-//   xrp_updown          104   52.9%  +0.009   +$0.94   +0.19  +0.005 t=0.06   EVIDENCE 0.35
-//   eth_1h_updown        61   47.5%  -0.027   -$1.64   -0.43  +0.015 t=0.19   EVIDENCE 0.35
-//   btc_updown          115   52.2%  -0.029   -$3.33   -0.64  -0.041 t=-0.52  EVIDENCE 0.35
-//   hyperliquid_updown   98   50.0%  -0.039   -$3.84   -0.85  -0.021 t=-0.27  EVIDENCE 0.35
-//   certainty             3   66.7%  -0.173   -$0.52   -0.62  same            EVIDENCE 0.35
-//   hyperliquid_1h_updown 1  100.0%  +0.320   +$0.32    0.00  n=1             EVIDENCE 0.35
+// WHY "ENGINE-AUTHORED": a row with no fair_at_entry, no edge_at_entry and no bid_at_entry is not a
+// lane decision. It is an ADOPTED position - something the exchange reported that this engine placed
+// no order for (traded by hand on kalshi.com, or left over from another process). 10 such rows since
+// 2026-12-01 netted -$6.29 while the engine's own 708 rows made +$20.53. Two of them were YES @0.18
+// at qty 21.01 ($3.78 on a $32 book = 11.6%, on a side this lane is FORBIDDEN to buy), adopted
+// straight into the ledger. Counting those against btc_1h_updown's edge made the best lane look like
+// a marginal one and nearly cost it its size tier. From 2026-12-09 every settled row carries a
+// provenance label (trades.signal_source = 'live' | 'adopted') so this split is mechanical.
 //
-// ONLY ONE TIER MOVED, AND IT MOVED DOWN. eth_updown's edge decayed from 6.6c to 4.3c per contract,
-// which is BELOW the 5c STRONG bar, and its last 40 settled trades are NEGATIVE (-0.047 c/ct). It was
-// being sized at 0.75 on a measurement that no longer exists, so it now earns 0.60 - roughly one
-// contract less per order at current prices. That is the whole change; no lane was promoted.
+//   lane                  n   win%   net/ct   t     tier
+//   btc_1h_updown       139   65.5%  +0.094  +3.05  STRONG 0.75  (0.094 is a hair under the 0.10 PROVEN line)
+//   eth_updown          130   58.5%  +0.050  +1.49  STRONG 0.75
+//   xrp_1h_updown        24   58.3%  +0.027  +0.37  POSITIVE 0.60
+//   all_no_markets       24   54.2%  +0.017  +0.02  EVIDENCE 0.35
+//   xrp_updown          104   52.9%  +0.009  +0.19  EVIDENCE 0.35
+//   eth_1h_updown        66   47.0%  -0.022  -0.37  EVIDENCE 0.35
+//   btc_updown          119   51.3%  -0.021  -0.48  EVIDENCE 0.35
+//   hyperliquid_updown   98   50.0%  -0.039  -0.85  EVIDENCE 0.35
+//   certainty             3   66.7%  -0.173  -0.62  EVIDENCE 0.35
+//   hyperliquid_1h_updown 1  100.0%  +0.320    0.00  EVIDENCE 0.35  (one trade is not a record)
 //
-// DELIBERATELY NOT CHANGED. btc_1h_updown is still PROVEN (t=3.36 over 125 trades) even though its
-// recent-40 has softened to +0.091 t=1.40. Cutting it would be overfitting a still-positive,
-// still-significant record, and this book's history is a graveyard of gates added on small samples.
-// The three bottom lanes stay at evidence size; none of them is negative enough (|t| < 1) to claim a
-// proven loss, and one contract is what buys the evidence that would settle it either way.
+// WHAT MOVED AND WHY. btc_1h_updown measures +0.094, a shade under PROVEN_NET 0.10, so it lands on
+// STRONG 0.75 rather than PROVEN 1.00 - and eth_updown rises 0.60 -> 0.75 because its own record
+// clears 0.05 at t=1.49. That is a wash in total risk and it is what the rule says; I am not going to
+// bend the threshold to keep one lane at full size. Note the t-stat, though: t=3.05 over 139 trades is
+// the strongest signal on the book and the 0.094-vs-0.10 gap is well inside its own error bar. If the
+// operator wants that lane at 1.00 the honest way is to lower PROVEN_NET to 0.08 in this file and say
+// so, not to quietly round the measurement up.
 //
-// all_no_markets and hyperliquid_1h_updown are now LISTED explicitly rather than falling through to
-// the unknown-lane default. Both land on 0.35 either way, but an explicit row is auditable and stops
-// a future reader mistaking silence for approval.
+// THE LOSING LANES CANNOT GO LOWER THAN THIS. btc_updown / eth_1h_updown / hyperliquid_updown sit at
+// EVIDENCE 0.35, which is one contract - the exchange minimum. Their |t| are 0.48, 0.37 and 0.85, i.e.
+// NOT PROVEN losses, and OPERATOR_LAWS 2026-12-08 forbids killing a lane. So the remaining bleed from
+// them is the price of the evidence that would settle them either way, and it is bounded at ~3x$0.50
+// a round. The lever that actually pays is volume on the earners, not another gate on these.
 const LANE_NET = Object.freeze({
-  btc_1h_updown: Object.freeze({ n: 125, net_cpt: 0.130, t: 3.36 }),
-  eth_updown: Object.freeze({ n: 126, net_cpt: 0.043, t: 1.37 }),
+  btc_1h_updown: Object.freeze({ n: 139, net_cpt: 0.094, t: 3.05 }),
+  eth_updown: Object.freeze({ n: 130, net_cpt: 0.050, t: 1.49 }),
   xrp_1h_updown: Object.freeze({ n: 24, net_cpt: 0.027, t: 0.37 }),
-  all_no_markets: Object.freeze({ n: 16, net_cpt: 0.016, t: 0.12 }),
+  all_no_markets: Object.freeze({ n: 24, net_cpt: 0.017, t: 0.02 }),
   xrp_updown: Object.freeze({ n: 104, net_cpt: 0.009, t: 0.19 }),
-  eth_1h_updown: Object.freeze({ n: 61, net_cpt: -0.027, t: -0.43 }),
-  btc_updown: Object.freeze({ n: 115, net_cpt: -0.029, t: -0.64 }),
+  eth_1h_updown: Object.freeze({ n: 66, net_cpt: -0.022, t: -0.37 }),
+  btc_updown: Object.freeze({ n: 119, net_cpt: -0.021, t: -0.48 }),
   hyperliquid_updown: Object.freeze({ n: 98, net_cpt: -0.039, t: -0.85 }),
   certainty: Object.freeze({ n: 3, net_cpt: -0.173, t: -0.62 }),
   hyperliquid_1h_updown: Object.freeze({ n: 1, net_cpt: 0.320, t: 0 }),

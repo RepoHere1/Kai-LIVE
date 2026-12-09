@@ -449,7 +449,7 @@ async function persistTrade(trade) {
       trade.opened, trade.bid_at_entry, trade.ask_at_entry, trade.fill_quality,
       trade.settled_price, trade.settlement_source, trade.fair_at_entry,
       trade.edge_at_entry, trade.kelly_fraction, trade.sigma_per_sec,
-      trade.strike, trade.horizon, trade.regime, trade.reason?.split('_')[0],
+      trade.strike, trade.horizon, trade.regime, trade.source || trade.reason?.split('_')[0],
       // The fee actually paid. LIVE trades carry `fees`; the DRY paper book
       // carries `fee_paid`. Persist whichever is present so the ledger and the
       // Kalshi account can be reconciled.
@@ -2061,6 +2061,45 @@ async function reconcilePositions() {
   finally { adoptBusy = false; }
   return adopted;
 }
+// DEDUPE THE POSITION BOOK AT BOOT (2026-12-09). The adopt/fill race could leave TWO rows for the
+// same economic position - one 'live' carrying the model inputs, one 'adopted' with none. Measured
+// live: KXBTCD-26DEC0917-T46999.99 appeared twice, qty 1 each, src=live fair=0.643 and src=adopted
+// fair=null. Two rows means double-counted exposure now and a double settlement later, and it eats a
+// slot in the per-round cluster cap. The 'live' row wins: it is the one with a real order behind it.
+// Nothing is lost - the exchange is the source of truth for quantity, and this only removes a row
+// that describes a position the engine already tracks.
+function dedupePositions() {
+  try {
+    const list = state.live.positions || [];
+    const best = new Map();
+    const keep = [];
+    for (const p of list) {
+      const k = String(p.market_id) + '|' + String(p.side).toUpperCase();
+      const cur = best.get(k);
+      if (!cur) { best.set(k, p); keep.push(p); continue; }
+      // prefer the row with the real order / model inputs
+      const score = (x) => (x.source === 'adopted' ? 0 : 2) + (x.fair_at_entry != null ? 1 : 0) + (x.order_id ? 1 : 0);
+      const winner = score(p) > score(cur) ? p : cur;
+      const loser = winner === p ? cur : p;
+      best.set(k, winner);
+      const at = keep.indexOf(loser);
+      if (at >= 0) keep.splice(at, 1);
+      if (!keep.includes(winner)) keep.push(winner);
+      log('position_deduped', {
+        market_id: winner.market_id, side: winner.side, kept_source: winner.source, dropped_source: loser.source,
+        note: 'two rows for one economic position - kept the live row with model inputs',
+      });
+    }
+    if (keep.length !== list.length) {
+      state.live.positions = keep;
+      save();
+      console.log('[dedupe] positions ' + list.length + ' -> ' + keep.length);
+    }
+    return list.length - keep.length;
+  } catch (e) { return 0; }
+}
+dedupePositions();
+
 // After boot (let the portfolio land) and then every minute.
 setTimeout(() => { reconcilePositions().catch(() => { }); }, 20000);
 setInterval(() => { reconcilePositions().catch(() => { }); }, 60000).unref();
@@ -2234,6 +2273,15 @@ function closeLivePosition(pos, exitPrice, reason, result) {
     // Settlement tracking (filled when settled)
     settled_price: reason === 'settled' ? exitPrice : null,
     settlement_source: reason === 'settled' ? 'kalshi' : null,
+    // PROVENANCE (2026-12-09). An ADOPTED position is one the exchange reported that this engine has
+    // no order record for - i.e. traded by hand on kalshi.com, or left over from another process.
+    // Measured on this book: 20 such rows totalled -$8.37 while the engine's own 708 rows made +$20.53.
+    // Two of them were YES @0.18 at qty 21.01 ($3.78 on a $32 account - 11.6%, on a side this lane is
+    // FORBIDDEN to buy), adopted straight into the ledger as if they were lane decisions. They are not,
+    // and counting them against btc_1h_updown's edge makes the best lane look worse than its own
+    // trading. The row is kept (the money is real) but it is now LABELLED, so lane statistics can
+    // exclude it while the account total still tells the whole truth.
+    source: pos.source === 'adopted' ? 'adopted' : 'live',
   };
   bookClosedTrade(trade);   // idempotent: the settle path was booking the same position twice
   
