@@ -877,8 +877,23 @@ function pendingExposure() {
         return null;
       }
       const _held = ((st().live && st().live.positions) || []).some(p => p.market_id === _dupTicker && p.qty > 0);
-      if (_held) {
-        log('double_entry_refused', { ticker: _dupTicker, lane: lane && lane.name, phase: 'already-held' });
+      // A RESTING MAKER ORDER IS A POSITION IN WAITING (2026-12-09). THIS IS WHERE THE DUPLICATES CAME FROM.
+      // The in-flight marker above is a 30-SECOND TIMER, and this book posts post-only maker orders that
+      // routinely rest unfilled. A fresh position is pushed with qty:0 and only reaches qty>0 when a fill
+      // lands, so while an order is resting there is NO position row and NO marker after 30s - nothing
+      // stopped the lane from entering the SAME market again. Measured on the live tape: identical
+      // 1-contract entries 20-60s apart on the same ticker, the second always carrying fair:0.5/edge:0
+      // (no model inputs), and the same LANE CLOSE printed twice because two position rows settled
+      // together. It inflated exposure, double-counted the loss, and ate the cluster cap so the good
+      // lanes stopped trading. An unfilled entry order for this ticker now blocks a second entry exactly
+      // like a filled position does.
+      const _resting = ((st().live && st().live.orders) || []).some((o) => {
+        if (!o || o.kind !== 'entry') return false;
+        if (String(o.ticker || o.market_id || '') !== _dupTicker) return false;
+        return o.status === 'resting' || o.status === 'pending' || o.status === 'cancelling';
+      });
+      if (_held || _resting) {
+        log('double_entry_refused', { ticker: _dupTicker, lane: lane && lane.name, phase: _resting ? 'order-resting' : 'already-held' });
         return null;
       }
       LIVE_ENTRY_INFLIGHT.add(_dupTicker);
