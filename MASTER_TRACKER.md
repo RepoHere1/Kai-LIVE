@@ -1,3 +1,47 @@
+## 2026-12-09 20:15Z — THE TRADING KEY IS DEAD. THIS BOOK COULD READ BUT COULD NOT PLACE AN ORDER.
+
+Found while investigating the operator's report: *"my phone got a slew of win notif and tape here knows
+nothing of it."*
+
+**The measurement.** Every key on the account was probed with a signed `GET /portfolio/balance`
+(read-only; nothing placed):
+
+| key id | pem | result |
+|---|---|---|
+| `dc817127` (**the configured TRADING key**) | all six RSA files on disk | **HTTP 401 `details: "NOT_FOUND"`** |
+| `KEY3 2869328b` | `D:\kalshi_new3.pem` | **HTTP 200** balance 3749 |
+| `KEY4 64696ff2` | `D:\kalshi_new4.pem` | HTTP 429 (rate-limited = signature ACCEPTED) |
+| `KEY5 0f925f65` | `D:\kalshi_new5.pem` | HTTP 429 (signature ACCEPTED) |
+
+`dc817127` fails with **every** pem on disk — `kalshi_prod_key_2.pem`, `prod_key_1`, `live_key`,
+`api_key`, `tap_key`, `demo_key`. It is not a file/id mismatch. **The key does not exist at Kalshi.**
+
+**Why it hid.** The book boots with `USE_READ_KEY=1`, so its **reads** are signed by KEY3 (alive), and
+every balance read succeeds. **Orders, however, always sign with the TRADING key** — so the book
+looked healthy: fresh cash, fresh heartbeats, lane decisions, local `entry_fill:` ledger debits. It
+was simply incapable of placing an order. That is exactly the observed shape: the tape goes quiet
+while the phone keeps winning, because the winning was happening on the OTHER machine.
+
+**Do not trust `entry_fill:` as proof of a fill.** The cash ledger books the debit when the engine
+sends, not when Kalshi accepts.
+
+**What was changed in `D:\master.env`** (backup `D:\master.env.bak-20261209`):
+- `KALSHI_LIVE_KEY_SLOT` **disabled**. It was set to `4`, which rotates the TRADING key onto a spare;
+  a duplicate boot had already shown this mints a broken trading key.
+- `USE_READ_KEY=1` / `KALSHI_USE_READ_KEY=1` **restored**. Reads genuinely need KEY3; turning this off
+  would point reads at the dead `dc817127` and fail-close the whole book.
+- A UTF-8 BOM that a PowerShell `Set-Content -Encoding utf8` had added was stripped (it corrupts the
+  first key name at parse time).
+
+**WHAT ONLY THE OPERATOR CAN DO — and it is the whole fix:** create a fresh API key at Kalshi (or
+promote one of the live spares, `KEY3/4/5`, which are all still authenticating), set it as BOTH the
+trading key and the read key, and **prove it with a live signed balance read BEFORE restarting**.
+A restart on the current credentials leaves the book unable to trade. `kalshi.js` now guards against
+rotating onto a hollow PEM (`isUsablePem`), but that is not a substitute for a live proof.
+
+---
+
+
 ## 2026-12-06 07:22Z — every operator certainty trade now requires the agent's approval (operator: "I want you genius involved in each of the experimental LIVE trades")
 
 The autonomous picker is gone. `C:\kai-rename\certainty-runner.js` now runs **agent-in-the-loop**:
