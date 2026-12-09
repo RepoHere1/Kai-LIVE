@@ -9,6 +9,9 @@
   "max_exposure_pct": 0.99,
   "max_position_pct": 0.95,
   "pos_cap_pct": 0.03,
+  "order_pct_of_equity": 0.05,
+  "max_order_pct_of_cash": 0.06,
+  "_sizing_comment": "PERCENTAGE SIZING (2026-12-08, from the sibling lineage's audit). effectiveClip() used to return a FIXED $1.00 (ORDER_MAX_DOLLARS), which was dormant only while pos_cap_pct 3% sat below it - at $33 equity 3% = $0.99, so the constant was about to become the binding cap and freeze the book's size forever. Size is now order_pct_of_equity of cash, with max_order_pct_of_cash as a HARD COMPOSITE ceiling applied after every multiplier. That ceiling exists because multipliers stack: on the sibling book clip x lane override x learner boost composed to ~13% of cash and produced an 8-contract entry plus a 4-contract entry on the SAME KXBTCD ladder - both settled at 0 and cost -$6.68 (21% of cash) in one print. pos_cap_pct 3% and max_order_dollars still bind first and are unchanged.",
   "max_order_dollars": 5,
   "all_no": {
    "min_entry_price": 0.15,

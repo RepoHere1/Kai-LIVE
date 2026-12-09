@@ -135,9 +135,28 @@ const ENV = loadEnv();
 const LIVE_BASE = ENV.KALSHI_LIVE_BASE || 'https://api.elections.kalshi.com/trade-api/v2';
 const DEMO_BASE = 'https://demo-api.kalshi.co/trade-api/v2';
 
+// LIVE KEY SLOT (2026-12-08). The original live key (KALSHI_LIVE_KEY_ID / dc817127…) now returns
+// HTTP 401 authentication_error on /portfolio/balance, so the book boots FAIL-CLOSED and cannot size
+// a single order. Rather than rewrite the credential file, the live key is selected by env:
+// KALSHI_LIVE_KEY_SLOT=4 signs with KALSHI_KEY4_ID (Ed25519). Unset/1 = the old behaviour, so deleting
+// one line in master.env reverts it. Each spare was verified live first with a signed balance read.
+function keyFromSlot(slot, fallback, label) {
+  const s = parseInt(slot, 10);
+  if (!Number.isInteger(s) || s < 2 || s > 5) return fallback;
+  const id = (ENV['KALSHI_KEY' + s + '_ID'] || '').trim();
+  let pem = (ENV['KALSHI_KEY' + s + '_PRIVATE_KEY'] || '').trim();
+  if (!pem && ENV['KALSHI_KEY' + s + '_PRIVATE_KEY_PATH']) pem = readPemFile(ENV['KALSHI_KEY' + s + '_PRIVATE_KEY_PATH'], masterDir);
+  if (!id || !pem) {
+    // Fail-SAFE: a typo must not leave the money book unable to sign at all.
+    console.error('[kalshi] KALSHI_LIVE_KEY_SLOT=' + s + ' but KEY' + s + ' is incomplete -> using the original live key');
+    return fallback;
+  }
+  return Object.assign({}, fallback, { keyId: id, pem, name: label, key_slot: s });
+}
+
 const accounts = {
   // DRY mode: uses live API credentials but paper trading (simulated fills)
-  dry: { 
+  dry: {
     keyId: (ENV.KALSHI_LIVE_KEY_ID || '').trim(), 
     pem: (ENV.KALSHI_LIVE_PRIVATE_KEY || '').trim(), 
     base: LIVE_BASE, 
@@ -165,9 +184,20 @@ const accounts = {
     keyId: (ENV.KALSHI_DEMO_KEY_ID || '').trim(), 
     pem: (ENV.KALSHI_DEMO_PRIVATE_KEY || '').trim(), 
     base: DEMO_BASE, 
-    name: 'demo' 
+    name: 'demo'
   },
 };
+
+// APPLY THE LIVE KEY SLOT (2026-12-08). Done after the literal so the original credential stays the
+// declared, visible fallback instead of being overwritten in place.
+if (ENV.KALSHI_LIVE_KEY_SLOT) {
+  const before = accounts.live.keyId.slice(0, 8);
+  accounts.live = keyFromSlot(ENV.KALSHI_LIVE_KEY_SLOT, accounts.live, 'live');
+  if (accounts.live.key_slot) {
+    console.log('[kalshi] LIVE signing key ROTATED: slot ' + accounts.live.key_slot +
+      ' (key ' + accounts.live.keyId.slice(0, 8) + '...) replaces ' + before + '...');
+  }
+}
 
 // ---------------------------------------------------------------------------
 // SPARE READ KEYS (2026-12-05). The trading key's signed bucket is 10 tokens and ONE

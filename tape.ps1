@@ -213,7 +213,20 @@ function PnlTxt($v) {
   if ($x -lt 0) { return ('-$' + $a) }
   return ('$' + $a)
 }function Line([string]$color, [string]$text) {
-  Write-Host ("[{0}][{1}] " -f (Get-Date -Format 'HH:mm:ss'), $Cfg.Tag) -NoNewline -ForegroundColor DarkGray
+  $stamp = "[{0}][{1}] " -f (Get-Date -Format 'HH:mm:ss'), $Cfg.Tag
+  # RED MUST LOOK RED (operator order 2026-12-08: "whatever you are calling red needs to be RED,
+  # my trashy monitor thinks its brownie-ish"). Same defect the orange work documents: -ForegroundColor
+  # Red resolves through the TERMINAL PALETTE, whose default is a dark desaturated red (#C50F1F in
+  # Windows Terminal) - on a warm panel that reads brown. 'Red' therefore bypasses the palette: true
+  # 24-bit #FF0000 when VT is available, otherwise DarkRed whose palette slot this file redefines to
+  # #FF0000 (index 4, the one slot no other line on this tape uses).
+  if ($color -eq 'Red') {
+    Write-Host $stamp -NoNewline -ForegroundColor DarkGray
+    if ($script:VT_ON) { Write-Host ($script:RED + $text + $script:COLOR_RESET) }
+    else { Write-Host $text -ForegroundColor DarkRed }
+    return
+  }
+  Write-Host $stamp -NoNewline -ForegroundColor DarkGray
   Write-Host $text -ForegroundColor $color
 }
 
@@ -296,10 +309,16 @@ public struct INFOEX {
     $bi.ColorTable[1] = 0x0072FF            # #FF7200 as 0x00BBGGRR - remaps the DarkBlue
                                             # slot (index 1), which no line on this tape uses,
                                             # so the orange stays exclusive to new live opens
+    $bi.ColorTable[4] = 0x0000FF            # #FF0000 - remaps the DarkRed slot (index 4), which
+                                            # no other line uses, so the no-VT fallback for real
+                                            # money lost is TRUE red, not the brown-ish default.
     if ([KaiVT.Pal]::SetConsoleScreenBufferInfoEx($hPal, [ref]$bi)) { $script:PALETTE_ORANGE = $true }
   }
 } catch { $script:PALETTE_ORANGE = $false }
 $script:ORANGE = ([char]27) + '[38;2;255;114;0m'      # #FF7200 - OPERATOR PICK (255,114,0)
+# TRUE RED (operator order 2026-12-08). Single place to change the shade. 24-bit SGR bypasses the
+# terminal palette, which is what turned "Red" brown on this panel in the first place.
+$script:RED = ([char]27) + '[38;2;255;0;0m'           # #FF0000 - pure red for real money lost
 $script:COLOR_RESET = ([char]27) + '[0m'
 function LineOrange([string]$text) {
   $stamp = "[{0}][{1}] " -f (Get-Date -Format 'HH:mm:ss'), $Cfg.Tag

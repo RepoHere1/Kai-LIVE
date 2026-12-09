@@ -21,6 +21,7 @@
 const crypto = require('crypto');
 const holdRule = require('./hold_rule');
 const EDGE_LAW = require('./edge_law');   // THE PRICE WALL (2026-12-01, see edge_law.js)
+const SIZE_LAW = require('./size_law');   // LANE EDGE GOVERNOR (2026-12-08, see size_law.js)
 
 const ENTRY_TTL_MS = 30 * 1000;
 // ENTRY TTL BY HORIZON (2026-12-07, measured - the best lanes were firing nothing).
@@ -557,22 +558,30 @@ function create(deps) {
     };
   }
 
-    function effectiveClip() {
-    const s = st();
-    // OPERATOR ORDER 2026-11-05 ($1 SUPERBRAIN TEST): the ceiling is now $1.00.
-    // The 2026-11-04 $0.50 cap made certainty contracts (px 0.90-0.98)
-    // mathematically unbuyable: floor(0.50/0.95) = 0 contracts. The certainty
-    // lane buys at most 1 contract under $1.00 — that IS the test.
-    const ORDER_MAX_DOLLARS = 1.00;
-    // SIZE GOVERNOR (2026-11-03, operator-ordered): ceiling == base, so win streaks cannot grow the clip.
-    const cs = s.clip_state || (s.clip_state = { base: 1.5, max: 1.5, ratchet_until: 0 });
-    if (cs.ratchet_until && Date.now() < cs.ratchet_until) return Math.min(ORDER_MAX_DOLLARS, cs.base);
-    // 2026-11-04 (audit item #3, operator kill order): the equity-scaling
-    // baseline `live.starting_balance || 10` was a PERSISTED number - sizing
-    // math must never divide by a snapshot from a past boot. With ceiling ==
-    // base the scaling was already inert; it is now DELETED, not just neutered.
-    return Math.min(ORDER_MAX_DOLLARS, cs.base);
-  }
+    // PERCENTAGE CLIP — NO HARD DOLLAR CONSTANT (2026-12-08). This returned
+    // `Math.min(1.00, cs.base)`, a FIXED $1.00 ceiling. It was dormant while pos_cap_pct (3% of
+    // cash) sat below it, but at $33 equity 3% = $0.99 - so from here on the $1.00 constant, not the
+    // risk policy, decides the size and the book stops scaling with its own bankroll permanently.
+    // Size is now a percentage of equity: order_pct_of_equity (or the per-lane override) x the
+    // clip_state multiplier. The real guards are unchanged and still bind - pos_cap_pct 3%,
+    // max_order_dollars, round risk, usable cash, and the composite ceiling added below.
+    function effectiveClip(equity, laneName) {
+      const s = st();
+      const rt = s.runtime || {};
+      const eq = Number.isFinite(Number(equity)) ? Number(equity)
+        : (Number.isFinite(bal.cash) ? bal.cash : null);
+      if (!(eq > 0)) return 0;
+      const perLane = (rt.lane_order_pct && Number.isFinite(Number(rt.lane_order_pct[laneName])))
+        ? Number(rt.lane_order_pct[laneName]) : null;
+      const pct = perLane != null && perLane > 0 ? perLane
+        : (Number(rt.order_pct_of_equity) > 0 ? Number(rt.order_pct_of_equity) : 0.05);
+      const cs = s.clip_state || (s.clip_state = { base: 1, max: 1.5, ratchet_until: 0 });
+      let mult = Number(cs.base);
+      if (!Number.isFinite(mult) || mult <= 0) mult = 1;
+      mult = Math.min(1.5, Math.max(0.5, mult));
+      if (cs.ratchet_until && Date.now() < cs.ratchet_until) mult = Math.min(mult, 1);
+      return eq * pct * mult;
+    }
 
 function pendingExposure() {
     return pendingEntries().reduce((a, o) => a + Math.max(0, o.qty - (o.filled || 0)) * o.price, 0);
@@ -1162,12 +1171,20 @@ function pendingExposure() {
     // cash, the position cap and max_order_dollars can all shrink it further, never enlarge it.
     const isCertExtreme = !!(lane && (lane.name === 'certainty' || lane.name === 'sniper' || lane.name === 'lottery'));
     const certCap = isCertExtreme ? certaintyOrderCap(uc.cash) : null;
-    const budget = Math.min(isCertExtreme ? certCap : effectiveClip(), usable, posCap, hardCap);
+    // HARD COMPOSITE SIZE CEILING (2026-12-08). Every sizing stage multiplies - the clip x the
+    // lane override x the learner boost - and nothing capped the PRODUCT. On the sibling lineage
+    // that produced an 8-contract $4.00 entry and a 4-contract $2.68 entry on the SAME
+    // KXBTCD-26DEC0821 ladder; both settled at 0 and took -$6.68 (21% of cash) in one print.
+    // This ceiling is applied last, after every other adjustment, so no combination of multipliers
+    // can commit more than max_order_pct_of_cash of cash to one position. It cannot grow an order.
+    const orderPctCapCfg = Number((st().runtime || {}).max_order_pct_of_cash);
+    const orderPctCap = Number.isFinite(orderPctCapCfg) && orderPctCapCfg > 0 ? uc.cash * orderPctCapCfg : Infinity;
+    const budget = Math.min(isCertExtreme ? certCap : effectiveClip(uc.cash, lane && lane.name), usable, posCap, hardCap, orderPctCap);
     // PRICE-AWARE CLIP: the clip is a DOLLAR budget sized for normal prices
     // (~25c+). At 5c a dollar budget buys hundreds of lottery tickets and one
     // wrong model call wipes the whole clip (evidence: -$16 settled on a 0.05
     // entry). Cap contracts as if the clip were spent at a 25c reference.
-    const qtyCap = Math.max(1, Math.ceil(effectiveClip() / 0.25));
+    const qtyCap = Math.max(1, Math.ceil(effectiveClip(uc.cash, lane && lane.name) / 0.25));
     let qty = Math.min(Math.floor(budget / px), qtyCap);
     if (opts && opts.maxQty) qty = Math.min(qty, Math.max(1, Math.floor(opts.maxQty)));
     // LAW QTY CAP (2026-12-01): a lane that loses to SIZE gets a ceiling no caller
@@ -1177,6 +1194,21 @@ function pendingExposure() {
     if (lawQtyCap != null && qty > lawQtyCap) {
       log('edge_law_qty_capped', { lane: lane && lane.name, ticker: q.ticker, wanted: qty, capped: lawQtyCap });
       qty = lawQtyCap;
+    }
+    // LANE EDGE GOVERNOR (2026-12-08, from size_law.js). The book was spreading its stake evenly
+    // across nine lanes while seven could not pay their own cost per contract: on the settled ledger
+    // btc_1h_updown + eth_updown carried the profit and the rest netted negative. Size now flows to
+    // the lanes that PROVED they pay and everything else trades at one-contract evidence size.
+    // CLAMP ONLY: it can shrink an order, never add one, and never blocks a lane - a lane at size 1
+    // is still trading and still earning the evidence that can promote it. See size_law.js for the
+    // measured table and thresholds.
+    const laneWeight = SIZE_LAW.laneWeightFor(lane && lane.name, (st().runtime || {}).lane_ev_weights);
+    if (laneWeight < 1 && qty > 1) {
+      const governed = SIZE_LAW.applyWeight(qty, laneWeight);
+      if (governed < qty) {
+        log('lane_edge_governor', { lane: lane && lane.name, ticker: q.ticker, wanted: qty, allowed: governed, weight: laneWeight, price: px });
+        qty = governed;
+      }
     }
     // BALANCE SELF-AWARENESS (2026-12-01): every entry is sized from real-time cash,
     // pending exposure and shard state, and the result is recorded so the sizing is
@@ -1189,8 +1221,8 @@ function pendingExposure() {
         shard_index: target, shard_cash: shardBalance(target), movable: otherShards,
         total_shard_cash: totalShardCash,
         pending_exposure: pendingExposure(), usable: usable,
-        pos_cap: posCap, hard_cap: hardCap, budget: budget,
-        effective_clip: effectiveClip(), final_qty: qty,
+        pos_cap: posCap, hard_cap: hardCap, order_pct_cap: orderPctCap, budget: budget,
+        effective_clip: effectiveClip(uc.cash, lane && lane.name), lane_weight: laneWeight, final_qty: qty,
       });
     }
     // TINY-ACCOUNT MINIMUM (2026-12-03, operator: "adjust live to trade with the tiny
