@@ -2072,6 +2072,42 @@ function noteClipOutcome(pnl) {
   }
 }
 
+// IDEMPOTENT CLOSED BOOK (2026-12-09). A SETTLEMENT MAY ONLY BE BOOKED ONCE PER ECONOMIC POSITION.
+// Measured on the live book: the same market settled TWICE, with identical qty, price, exit_price and
+// to-the-cent PnL, and the tape printed the same LANE CLOSE twice. The operator's own tape shows the
+// second entry had NO cash movement after it (22:13:42 ENTER with no ACCT line), so it is a PHANTOM -
+// a position row that never bought anything - yet it still booked a full settlement PnL. That both
+// double-counted losses and inflated wins, and it is why the ledger drifted from the balance.
+// Both close paths now go through here. A row that would duplicate a position closed in the last
+// 20 minutes (same market, side, entry price and quantity) is REFUSED and logged, so the ledger can
+// never disagree with the exchange about how many times we held something.
+const CLOSED_DUP_WINDOW_MS = 20 * 60 * 1000;
+function bookClosedTrade(trade) {
+  try {
+    const keyOf = (t) => [
+      String(t.market_id || ''), String(t.side || '').toUpperCase(),
+      Number(t.entry_price || 0).toFixed(4), Number(t.quantity || 0).toFixed(2),
+    ].join('|');
+    const k = keyOf(trade);
+    const now = Date.now();
+    const dup = (state.live.closed || []).some((t) => {
+      if (keyOf(t) !== k) return false;
+      const at = new Date(t.exit_timestamp || 0).getTime();
+      return Number.isFinite(at) && Math.abs(now - at) < CLOSED_DUP_WINDOW_MS;
+    });
+    if (dup) {
+      log('book_duplicate_refused', {
+        market_id: trade.market_id, side: trade.side, entry: trade.entry_price,
+        qty: trade.quantity, pnl: trade.pnl, reason: trade.exit_reason,
+        note: 'same economic position already closed inside the window - not booked twice',
+      });
+      return false;
+    }
+  } catch (e) { /* a guard must never block a real booking */ }
+  state.live.closed.push(trade);
+  return true;
+}
+
 function bookLiveExit(pos, qty, exitPrice, feePerContract, reason) {
   // EXIT LAW (2026-12-02): this is the PARTIAL-sell path - the one that let the old book
   // shave positions for a fee. Refused unless the reason is a terminal exchange event.
@@ -2100,7 +2136,7 @@ function bookLiveExit(pos, qty, exitPrice, feePerContract, reason) {
     hold_seconds: Math.round((Date.now() - new Date(pos.opened).getTime()) / 1000),
     exit_timestamp: new Date().toISOString(), opened: pos.opened, order_id: pos.order_id || null,
   };
-  state.live.closed.push(trade);
+  bookClosedTrade(trade);   // idempotent: a phantom second row can never double-book this PnL
   // CASH LEDGER: an exit fill moved cash (proceeds in, exit fee out). Booked
   // HERE - the single chokepoint every real exit fill passes through.
   if (LO && LO.ledgerEvent) LO.ledgerEvent(Number((proceeds - exitFees).toFixed(4)), 'exit_fill:' + reason);
@@ -2187,7 +2223,7 @@ function closeLivePosition(pos, exitPrice, reason, result) {
     settled_price: reason === 'settled' ? exitPrice : null,
     settlement_source: reason === 'settled' ? 'kalshi' : null,
   };
-  state.live.closed.push(trade);
+  bookClosedTrade(trade);   // idempotent: the settle path was booking the same position twice
   
   // THE CERTAINTY LEDGER: settle the claim the lane made at entry. This is
   // how the lane learns whether its own probability was honest - it measures
