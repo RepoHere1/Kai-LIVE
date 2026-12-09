@@ -2858,6 +2858,38 @@ async function refreshLedger(force) {
         pnl: Number(today.reduce((a, t) => a + (Number(t.pnl) || 0), 0).toFixed(2)),
         win_rate: today.length ? Number((100 * tw / today.length).toFixed(1)) : null,
       },
+      // SCOPED UNION (2026-12-09) - THE NUMBER THAT ANSWERS "AM I WINNING?".
+      // The union totals above are ALL-TIME, and 186 of the 202 all_no rows were written on
+      // 2026-10-31..11-03 by the deleted stop_loss code for -$35.92. Re-printing that every hour as
+      // "TOTAL -$10.56" made a book that is +$18.09 since 2026-12-01 (671 trades) look like a loser,
+      // and it is the single line the operator keeps reading. Nothing is deleted: the same window as
+      // the headline win rate is published here, and the pre-window era is published beside it as
+      // `legacy` so the tombstone stays visible AND stops being mistaken for today.
+      since: (() => {
+        const from = (state.runtime && state.runtime.win_rate_since) || '2026-12-01';
+        const sc = rows.filter(t => String(t.exit_timestamp || '') >= from);
+        const sw = sc.filter(t => Number(t.pnl) > 0).length;
+        const sp = sc.reduce((a, t) => a + (Number(t.pnl) || 0), 0);
+        const sct = sc.reduce((a, t) => a + (Number(t.quantity) || 0), 0);
+        const lg = rows.filter(t => String(t.exit_timestamp || '') < from);
+        return {
+          from,
+          trades: sc.length, wins: sw, losses: sc.length - sw,
+          pnl: Number(sp.toFixed(2)),
+          win_rate: sc.length ? Number((100 * sw / sc.length).toFixed(1)) : null,
+          cents_per_contract: sct ? Number((100 * sp / sct).toFixed(2)) : null,
+          contracts: sct,
+        };
+      })(),
+      legacy: (() => {
+        const from = (state.runtime && state.runtime.win_rate_since) || '2026-12-01';
+        const lg = rows.filter(t => String(t.exit_timestamp || '') < from);
+        return {
+          trades: lg.length,
+          pnl: Number(lg.reduce((a, t) => a + (Number(t.pnl) || 0), 0).toFixed(2)),
+          label: 'pre-' + from + ' (deleted-code era, kept for the record, excluded from the scoped figure)',
+        };
+      })(),
       // TWO BOOKS, NAMED AND BOTH COUNTED IN THE UNION ABOVE.
       books: {
         lanes: { trades: laneRows.length, pnl: Number(lanePnl.toFixed(2)), open: openN },

@@ -602,9 +602,19 @@ while ($true) {
       }
       $lastHourBal = $balNow
     $uTxt = if ($lastUnion) { " | UNION $($lastUnion.trades) settled $($lastUnion.win_rate)% WR" } else { '' }
+    # SCOPED UNION (2026-12-09): the all-time TOTAL carries 186 rows from 2026-10-31..11-03 written by
+    # the deleted stop_loss code (-$35.92), which made a book that is +$18.09 since 2026-12-01 read as a
+    # loser on this one line. The scoped figure answers "am I winning NOW"; the all-time stays on the
+    # line beside it and nothing is deleted. Cyan because it is a shadow/derived number, not cash
+    # (CashColor law: green/red belong to real cash only).
+    $scopeTxt = if ($lastUnion -and $lastUnion.since -and $null -ne $lastUnion.since.pnl) {
+      $sp = [double]$lastUnion.since.pnl
+      $spTxt = if ($sp -ge 0) { '+$' + $sp.ToString('0.00') } else { '-$' + ([Math]::Abs($sp)).ToString('0.00') }
+      " | SINCE $($lastUnion.since.from.Substring(5)) $spTxt(n=$($lastUnion.since.trades) $($lastUnion.since.win_rate)%WR)"
+    } else { '' }
 
     }
-    HourLine 'DarkCyan' ("PULSE alive | bal `${0} | all_no `${1} (n={2}) | lanes `${3} (n={4}) | TOTAL `${5}{10} | acct `${6} | lanes {7} on | uptime {8}m | boots {9}" -f (BalTxt $lastBal), (BalTxt $lastPnl), ($(if ($nb) { $nb.book.entries } else { '?' })), (BalTxt $lastLanePnl), $lastLaneCount, $totPnl, ($(if ($lastAcct -ne $null) { [Math]::Round($lastAcct,2) } else { '?' })), $lanesOn, [int]($lastUptime/60), $boots, $uTxt)
+    HourLine 'DarkCyan' ("PULSE alive | bal `${0} | all_no `${1} (n={2}) | lanes `${3} (n={4}) | TOTAL `${5}{10}{11} | acct `${6} | lanes {7} on | uptime {8}m | boots {9}" -f (BalTxt $lastBal), (BalTxt $lastPnl), ($(if ($nb) { $nb.book.entries } else { '?' })), (BalTxt $lastLanePnl), $lastLaneCount, $totPnl, ($(if ($lastAcct -ne $null) { [Math]::Round($lastAcct,2) } else { '?' })), $lanesOn, [int]($lastUptime/60), $boots, $uTxt, $scopeTxt)
 
     # ---- FLUSH: one status block, once per hour - trades and shadow trades
     # printed above are live, chronological; only these status lines bunch. ----
