@@ -399,7 +399,16 @@ function getSignedLog(windowMs) {
 const PACER = {
   TPS: Math.max(10, Number(process.env.KAI_KALSHI_TPS) || 32),        // read tokens/s
   BUCKET: Math.max(50, Number(process.env.KAI_KALSHI_BUCKET) || 240), // read bucket tokens
-  SAFETY: Math.min(1, Math.max(0.1, Number(process.env.KAI_KALSHI_SAFETY) || 0.25)),
+  SAFETY: Math.min(1, Math.max(0.1, Number(process.env.KAI_KALSHI_SAFETY) || 0.5)),
+  // SAFETY 0.25 -> 0.5 (2026-12-09). At 0.25 the effective budget was 8 tokens/sec = 0.16 public
+  // reads/sec = 9.6 reads/min, while the book actually needs ~13/min (8 lanes on 8 series plus the
+  // scanner) - measured live at 7.77 of 8 tokens/sec CONSUMED, queue 9, and eth_1h_updown failing
+  // with 'paced out' because the bucket never refilled in time. That starvation is self-imposed, not
+  // Kalshi's: 0.22 reads/sec against a nominal 32 tokens/sec is nowhere near any real API limit, and
+  // overruns fell from 33 to 1 purely from the depth-churn fix. 0.5 gives 16 tokens/sec = 0.32
+  // reads/sec = 19/min, which covers demand with headroom while still leaving HALF the nominal rate
+  // unused as the safety margin this knob exists for. Watch rate_breaker in /api/health after any
+  // change here: if 429s appear, this is the first number to put back.
   buckets: {},     // 'kalshi' | 'demo' -> { tokens, at }
   byRoute: {},
   MAX_WAIT_MS: Math.max(1000, Number(process.env.KAI_KALSHI_MAX_WAIT_MS) || 45000),

@@ -1668,11 +1668,22 @@ async function marketsForSeries(series, limit) {
     // refill, waits=12,321, overruns=23) - depth churn turned one 50-token read per series per 2min
     // into a constant stream. No series list may be refetched more than once every 2s; on a depth
     // mismatch inside that window the cached list is served (lanes can work with fewer markets).
+    if (hit) hit.maxWant = Math.max(hit.maxWant || 0, want);   // remember the deepest anyone asked
     if (hit && age < 2000) return hit;
-    // A cached fetch answers the question only if it went at least as deep as this caller asks.
-    if (age < ttl && (hit.limit || 5) >= want) return hit;
+    // DEPTH IS NOT A REASON TO REFETCH (2026-12-09) - THE 2-SECOND FLOOR ABOVE WAS NOT ENOUGH.
+    // The ladder lanes declare deep:300 while a shallow scan may have filled the cache, so the depth
+    // test below failed and every ladder lane refetched IMMEDIATELY - the cache was bypassed rather
+    // than used. Measured live: 172 public /markets reads, 6,320 tokens, waits=73,563, overruns=33,
+    // queue=12, effective_tps=8 (32 x 0.25 safety) against ~14 tokens/sec actually needed. The queue
+    // never drained, and because the demo fallback is now disabled the HYPE lanes died outright on
+    // 'paced out' instead of silently trading on demo prices. A cached list now answers ANY depth
+    // until its TTL expires; the deepest depth anyone asked for is remembered (maxWant) and used for
+    // the next real fetch, so depth is still honoured - just not by spending a 50-token read every
+    // two seconds. Market lists are static within a minute, so serving a slightly shallower list for
+    // up to 120s costs nothing and buys back the whole queue.
+    if (age < ttl) return hit;
   }
-  const fetchLimit = Math.max(want, (hit && hit.limit) || 0);
+  const fetchLimit = Math.max(want, (hit && hit.maxWant) || 0, (hit && hit.limit) || 0);
   // ONE fetch per series at a time; concurrent callers await the same promise (see marketInflight).
   if (marketInflight.has(series)) return marketInflight.get(series);
   const inflight = (async () => {

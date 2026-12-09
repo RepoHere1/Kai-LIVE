@@ -9,7 +9,7 @@
     "max_exposure_pct": 0.99,
     "max_position_pct": 0.95,
     "pos_cap_pct": 0.03,
-    "order_pct_of_equity": 0.05,
+    "order_pct_of_equity": 0.06,
     "min_fair_entry": 0.5,
     "max_order_pct_of_cash": 0.06,
     "_min_fair_entry_comment": "FAIR-VALUE GATE, CORRECTED FROM 0.70 (2026-12-08). Their code leaves this switched off by default, but a STALE value of 0.70 came across in state.json and was being read - so every candidate whose model fair value was below 0.70 was refused. Measured on 655 settled rows since 2026-12-01: the cohort that PASSED 0.70 was n=358, 62.3% win, +0.020 c/ct, +$7.69; the cohort it BLOCKED was n=297, 48.1% win, +0.029 c/ct, +$8.71 - the blocked half earned MORE. For the engine lane it is decisive: btc_1h_updown at fair<0.70 is n=64, +0.150 c/ct, +$9.54, t=2.48 (its only significant edge) vs n=57, +0.063, t=0.70 at fair>=0.70. The losing region is HIGH fair (0.80-0.90 = -$2.32), which the price dead zone 0.65-0.80 now handles. 0.50 keeps the flat sub-0.50 zone out while admitting the paying 0.50-0.70 band.",
@@ -146,7 +146,16 @@
     "cash_trust_stale_min": 30,
     "learn_enabled": true,
     "_pos_cap_pct_comment": "KELLY SIZING (2026-12-09). This book has a REAL but THIN edge: 55.2% realized win rate against a 53.0% breakeven (0.05c/ct actual fee - maker fills), i.e. +2.2pp. Kelly for a binary bet is f*=(Q-P)/(1-P) = (0.5522-0.5301)/0.4699 = 4.7% of bankroll. At 6% the book was betting 1.27x Kelly, which REDUCES long-run growth and, past 2x, guarantees ruin - that is the mechanism behind running low on cash despite a positive edge. Now 3% = 0.64x Kelly, close to the 0.5x standard for an ESTIMATED edge. At 35 cash that is .05 = 1-2 contracts. A 6-loss streak now costs 9% of the book instead of 27% at 3 contracts. This is deliberately LESS size for MORE survival: with a thin edge, compounding needs the account to live long enough to compound. Raise it only as the measured edge grows - if realized WR climbs to 57%+, Kelly allows 7% and this can follow.",
-    "_cluster_cap_comment": "2 -> 3 (2026-12-09) on the book own ladder evidence. btc_1h_updown NO 0.40-0.60 grouped by close-hour window: windows that took >=2 rungs n=114 66.7% win +15.38 c/ct +.04; >=3 rungs n=96 64.6% +13.45 +.33; >=4 rungs n=54 61.1% +8.63 +.66. The THIRD rung still pays at +13.45 c/ct - the cap at 2 was leaving it on the table - while the fourth degrades, so 3 is the measured edge of the ladder. This is still the correlation knob: rungs on one window settle together. It stays bounded by max_event_exposure_pct 0.15 (.74 on ) and the 6% composite ceiling, which is what actually stops the size now. Set back to 2 to restore the old law exactly."
+    "_cluster_cap_comment": "2 -> 3 (2026-12-09) on the book own ladder evidence. btc_1h_updown NO 0.40-0.60 grouped by close-hour window: windows that took >=2 rungs n=114 66.7% win +15.38 c/ct +.04; >=3 rungs n=96 64.6% +13.45 +.33; >=4 rungs n=54 61.1% +8.63 +.66. The THIRD rung still pays at +13.45 c/ct - the cap at 2 was leaving it on the table - while the fourth degrades, so 3 is the measured edge of the ladder. This is still the correlation knob: rungs on one window settle together. It stays bounded by max_event_exposure_pct 0.15 (.74 on ) and the 6% composite ceiling, which is what actually stops the size now. Set back to 2 to restore the old law exactly.",
+    "lane_order_pct": {
+      "btc_1h_updown": 0.09
+    },
+    "lane_pos_cap_pct": {
+      "btc_1h_updown": 0.08,
+      "eth_updown": 0.06,
+      "xrp_1h_updown": 0.055
+    },
+    "_lane_pos_cap_pct_comment": "PER-LANE KELLY SIZING (2026-12-09). A FLAT pos_cap_pct starves the winner and over-bets the losers: it gave btc_1h_updown (19.2% Kelly, t=2.40, n=157) the SAME 1 contract as hyperliquid_updown (-10.1% Kelly, t=-0.95). Measured half-Kelly per lane from each lane own settled record: btc_1h 9.6%, eth_updown 7.2%, xrp_1h 3.5%, everything else <=1.7% or negative. These caps are set so that AFTER the size_law trust weight (0.75/0.75/0.60) the FINAL size lands at roughly half-Kelly: at 41 cash btc_1h gets 4 contracts (5.0% of bankroll), eth_updown 3, xrp_1h 2, and every negative-Kelly lane stays at 1 contract because the global pos_cap_pct 0.03 still binds them. Backstops unchanged and still binding: round_risk_pct 0.2 (20% per round), max_order_dollars 5, cluster_cap 3, lane_max_concurrent 6. Raise a lane only when its OWN measured edge rises - the numbers above are the evidence, not a target."
   },
   "trading_hours": {
     "blocked_utc": [

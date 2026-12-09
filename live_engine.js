@@ -1218,7 +1218,16 @@ function pendingExposure() {
     // for any equity, so every order on the book was pinned at $0.50 (1.8% of a $27.9 account) no
     // matter what risk the operator approved. Now: pos_cap_pct of equity (default 3%), floored at
     // $0.50 so one contract always fits, and still ceiled by max_position_pct of cash.
-    const posPct = Number(st().runtime && st().runtime.pos_cap_pct) > 0 ? Number(st().runtime.pos_cap_pct) : 0.03;
+    // PER-LANE KELLY CAP (2026-12-09). A flat pos_cap_pct starves the winner and over-bets the
+    // losers: at 0.03 it gave btc_1h_updown (19.2% Kelly, t=2.40, n=157) the SAME one contract as
+    // hyperliquid_updown (-10.1% Kelly, t=-0.95). The cap is now read per lane from
+    // runtime.lane_pos_cap_pct, falling back to the global pos_cap_pct for every lane that has not
+    // earned its own. Negative-Kelly lanes therefore stay at the global 0.03 = one contract, which is
+    // also the evidence size OPERATOR_LAWS 2026-12-08 requires - no lane is killed, it is just not
+    // funded. See config.json _lane_pos_cap_pct_comment for the measured half-Kelly table.
+    const lanePosPct = Number(((st().runtime && st().runtime.lane_pos_cap_pct) || {})[lane && lane.name]);
+    const posPct = lanePosPct > 0 ? lanePosPct
+      : (Number(st().runtime && st().runtime.pos_cap_pct) > 0 ? Number(st().runtime.pos_cap_pct) : 0.03);
     const posCeil = Math.max(0.50, uc.cash * ((st().runtime && st().runtime.max_position_pct) || 0.25));
     const posCap = Math.min(posCeil, Math.max(0.50, Number((uc.cash * posPct).toFixed(2))));
     // ABSOLUTE ORDER CAP: a stale cash figure must NEVER produce a big bet.
@@ -1239,8 +1248,16 @@ function pendingExposure() {
     // KXBTCD-26DEC0821 ladder; both settled at 0 and took -$6.68 (21% of cash) in one print.
     // This ceiling is applied last, after every other adjustment, so no combination of multipliers
     // can commit more than max_order_pct_of_cash of cash to one position. It cannot grow an order.
-    const orderPctCapCfg = Number((st().runtime || {}).max_order_pct_of_cash);
-    const orderPctCap = Number.isFinite(orderPctCapCfg) && orderPctCapCfg > 0 ? uc.cash * orderPctCapCfg : Infinity;
+    // COMPOSITE CEILING, PER LANE (2026-12-09). The global 6% ceiling is a backstop for lanes with
+    // no measured edge of their own, but it must not silently cap a lane whose OWN half-Kelly says
+    // more - otherwise raising lane_pos_cap_pct does nothing and the winner stays at 1 contract.
+    // The ceiling is now max(global, this lane's own cap): a lane can never exceed its Kelly budget,
+    // and a lane with no Kelly budget still gets the global backstop.
+    const orderPctCapCfg = Math.max(
+      Number((st().runtime || {}).max_order_pct_of_cash) || 0,
+      lanePosPct > 0 ? lanePosPct : 0,
+    );
+    const orderPctCap = orderPctCapCfg > 0 ? uc.cash * orderPctCapCfg : Infinity;
     const budget = Math.min(isCertExtreme ? certCap : effectiveClip(uc.cash, lane && lane.name), usable, posCap, hardCap, orderPctCap);
     // PRICE-AWARE CLIP: the clip is a DOLLAR budget sized for normal prices
     // (~25c+). At 5c a dollar budget buys hundreds of lottery tickets and one
