@@ -861,15 +861,28 @@ async function get(route, opts) {
       const data = await raw('dry', 'GET', route, opts);
       return { data, source: 'dry', host: LIVE_BASE, ms: Date.now() - started, at: new Date().toISOString() };
     } catch (liveErr) {
-      try {
-        const data = await raw('demo', 'GET', route, opts);
-        return { data, source: 'demo', host: DEMO_BASE, ms: Date.now() - started, at: new Date().toISOString(), live_error: String(liveErr.message || liveErr) };
-      } catch (demoErr) {
-        const e = new Error('dry: ' + (liveErr.message || liveErr) + ' | demo: ' + (demoErr.message || demoErr));
-        e.live_error = String(liveErr.message || liveErr);
-        e.demo_error = String(demoErr.message || demoErr);
-        throw e;
+      // DEMO FALLBACK IS FORBIDDEN ON THE LIVE BOOK (2026-12-09). This used to fall through to the
+      // DEMO host on any live failure and stamp `source:'demo'`. Measured: the 15m lanes were picking
+      // candidates off demo market lists ("pick_fallthrough ... source=demo") while real orders would
+      // have been priced from that data - a demo ladder has no relation to the live book, so every
+      // ticker it returns is unquotable and the lane simply goes dead for the 120s the demo list stays
+      // cached. Failing CLOSED is strictly better: an 'error' result is cached for 5s, so the lane
+      // retries almost immediately, and no decision is ever made on another environment's prices.
+      // Re-enable only by setting KALSHI_ALLOW_DEMO_FALLBACK=1 (paper/demo books).
+      if (process.env.KALSHI_ALLOW_DEMO_FALLBACK === '1') {
+        try {
+          const data = await raw('demo', 'GET', route, opts);
+          return { data, source: 'demo', host: DEMO_BASE, ms: Date.now() - started, at: new Date().toISOString(), live_error: String(liveErr.message || liveErr) };
+        } catch (demoErr) {
+          const e = new Error('dry: ' + (liveErr.message || liveErr) + ' | demo: ' + (demoErr.message || demoErr));
+          e.live_error = String(liveErr.message || liveErr);
+          e.demo_error = String(demoErr.message || demoErr);
+          throw e;
+        }
       }
+      const e = new Error('live read failed (demo fallback disabled on the live book): ' + String(liveErr.message || liveErr));
+      e.live_error = String(liveErr.message || liveErr);
+      throw e;
     }
   });
 }

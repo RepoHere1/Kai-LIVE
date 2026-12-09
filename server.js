@@ -1513,7 +1513,30 @@ function perSecondVol(product, windowSec) {
   const s = spot[product];
   if (!s || s.points.length < 8) return null;
   const now = Date.now() / 1000;
-  const pts = s.points.filter(p => now - p.t <= (windowSec || 900));
+  const raw = s.points.filter(p => now - p.t <= (windowSec || 900));
+  if (raw.length < 8) return null;
+  // ONE-SECOND GRID (2026-12-09). THE TICK RESOLUTION WAS MIS-MEASURING VOL BY 3x.
+  // The feed delivers ~10 frames/second, so raw consecutive-point returns had dt ~0.1s, and
+  // sqrt-time scaling of 0.1s returns understates the vol that matters at a 15-minute horizon
+  // (microstructure: quote updates inside a second are mostly noise, not a random walk). Measured
+  // on the live BTC tape over 343s, per-root-second vol at each sampling scale:
+  //     raw ticks  1.558e-5  -> 15-min sigma $22   8.7% annualized   <- what this function returned
+  //     1s grid    5.889e-5  -> $84   33.1%   |  5s  5.433e-5 -> $77  30.5%
+  //     10s grid   5.378e-5  -> $77   30.2%   |  30s 4.842e-5 -> $69  27.2%
+  // From 1s upward the estimate is stable at ~5.4e-5 (30% annualized - realistic for BTC), so the
+  // 1s grid is the honest resolution. The consequence of the old bias was not subtle: fair value
+  // saturated at 0 or 1, so every candidate claimed a 25c "edge", every claim hit the 0.18
+  // model-error ceiling, and the lane was refused on a claim it should never have made. A correct
+  // vol pulls fair toward the market (a 0.72 quote gets a 0.75 fair instead of 0.98), which turns
+  // absurd blocked claims into tradeable real edges.
+  const grid = [];
+  let bucket = null;
+  for (const p of raw) {
+    const b = Math.floor(p.t);
+    if (b !== bucket) { bucket = b; grid.push(p); }
+    else grid[grid.length - 1] = p;   // last print inside the second wins
+  }
+  const pts = grid;
   if (pts.length < 8) return null;
   const rets = [];
   let dtSum = 0;
@@ -1529,7 +1552,9 @@ function perSecondVol(product, windowSec) {
   const varc = rets.reduce((a, b) => a + (b - mean) * (b - mean), 0) / (rets.length - 1);
   const avgDt = dtSum / rets.length;
   const perBar = Math.sqrt(varc);
-  return perBar / Math.sqrt(avgDt); // per root-second
+  const perRoot = perBar / Math.sqrt(avgDt);
+  if (!(perRoot > 0)) return null;
+  return perRoot;
 }
 global.perSecondVol = perSecondVol;
 
@@ -1761,6 +1786,23 @@ async function activeQuote(lane) {
       return { ...m, fair };
     });
     
+    // AUDITABLE MODEL (2026-12-09). The settled ledger stores NO strike, spot, sigma or tau, so when
+    // the vol estimator was found to be 3x low there was nothing to replay against - the model could
+    // not be checked against its own history, which is why the bug survived. Every pick now records
+    // the exact inputs it used (spot, strike, sigma, tau, z, fair) so the next model question is an
+    // arithmetic check, not an act of faith. Log-only; nothing here gates a trade.
+    try {
+      const probe = marketsWithFair.filter(m => m.strike != null).slice(0, 2).map(m => {
+        const tau = Math.max(0, (new Date(m.close_time).getTime() - Date.now()) / 1000);
+        const sig = perSecondVol(lane.spot, 900) || 0.0001;
+        return {
+          t: m.ticker, strike: m.strike, spot: (s && Number.isFinite(s.price)) ? s.price : null,
+          sigma_per_sec: Number(sig.toExponential(3)), tau_s: Math.round(tau), fair: Number(Number(m.fair).toFixed(4)),
+          z: (m.strike && s && Number.isFinite(s.price) && tau > 0) ? Number((Math.log(s.price / m.strike) / (sig * Math.sqrt(tau))).toFixed(3)) : null,
+        };
+      });
+      log('pick_model', { lane: lane.name, series, inputs: probe });
+    } catch (e) { }
     // Filter to markets with reasonable fair value
     const fairMarkets = marketsWithFair.filter(m => m.fair >= 0.05 && m.fair <= 0.95 && m.close_time && (new Date(m.close_time).getTime() - Date.now()) >= 60000);
     if (!fairMarkets.length) {
