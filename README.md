@@ -86,7 +86,20 @@ node drawdown_brake.test.js   # sizing brake: shrinks risk, never blocks a lane
 node lane_kelly.test.js       # per-lane Kelly sizing chain
 node single_instance.test.js  # ONE SERVER ONLY: every refuse/take-over branch
 node account_lock.test.js     # ONE BOOK PER ACCOUNT: lease + foreign-trade sentinel
+node log_rotate.test.js       # crash.log rotation: archives, never truncates
 ```
+
+## crash.log rotation (2026-12-09)
+
+`crash.log` carries the crash-witness, which appends an `ALIVE` line every 30s. Nothing ever rotated it,
+so it reached **4MB** (~2,880 lines/day, unbounded) — every diagnostic search had to scan 4MB (commands
+grepping the logs began timing out) and real `EXIT`/`REFUSED` records were buried under millions of
+heartbeats.
+
+All writers now go through `log_rotate.appendLine()`: it **archives** the file to a timestamped
+`crash.log.<ISO>.old` and prunes only the **oldest** archives (`keep: 3`), so genuine crash records are
+never overwritten to make room for heartbeat noise. Cap: 2MB. Inspect current state with
+`node -e "console.log(require('./log_rotate').status('crash.log'))"`.
 
 ## Sizing law (2026-12-09) — per-lane Kelly + drawdown brake
 

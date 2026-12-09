@@ -36,6 +36,7 @@ const holdRule = require('./hold_rule');
 const EDGE_LAW = require('./edge_law');   // THE PRICE WALL (2026-12-01, see edge_law.js)
 const SINGLE_INSTANCE = require('./single_instance'); // ONE SERVER ONLY (2026-12-09, see single_instance.js)
 const ACCOUNT_LOCK = require('./account_lock'); // ONE BOOK PER ACCOUNT (2026-12-09, see account_lock.js)
+const LOG_ROTATE = require('./log_rotate');    // LOG ROTATION (2026-12-09, see log_rotate.js)
 const kilo = require('./kilo');
 const brain = require('./brain_live');
 const perp = require('./perp_feed');
@@ -53,6 +54,13 @@ const { KalshiWS } = require('./kalshi_ws');
 const { CoinbaseWS } = require('./coinbase_ws');
 
 const HERE = __dirname;
+// CRASH LOG ROTATION (2026-12-09). The crash witness appends an ALIVE line every 30s and nothing ever
+// rotated, so crash.log reached 4MB (~2,880 lines/day, unbounded): diagnosing anything meant scanning
+// 4MB on every search, and real EXIT/REFUSED records were buried under millions of heartbeats. Every
+// writer below now goes through crashAppend(). It ARCHIVES (timestamped .old files) and prunes only the
+// oldest, so genuine crash records are never overwritten to make room for heartbeat noise.
+const CRASH_LOG = path.join(HERE, 'crash.log');
+const crashAppend = (line) => LOG_ROTATE.appendLine(CRASH_LOG, line);
 // BOOT PHASE TIMING (2026-12-07). /api/health reported loop_lag_ms_max 30008 - the event loop was
 // blocked for ~30s during startup, and every lane tick after boot inherits that window. Guessing at
 // the culprit is what cost hours before, so each phase now stamps crash.log with its elapsed ms and
@@ -62,8 +70,7 @@ let BOOT_PHASE = 'requires';
 function BOOTMARK(name) {
   BOOT_PHASE = name;
   try {
-    fs.appendFileSync(path.join(HERE, 'crash.log'),
-      new Date().toISOString() + ' pid=' + process.pid + ' BOOTMARK ' + name + ' +' + (Date.now() - BOOT_T0) + 'ms' + String.fromCharCode(10));
+    crashAppend(new Date().toISOString() + ' pid=' + process.pid + ' BOOTMARK ' + name + ' +' + (Date.now() - BOOT_T0) + 'ms');
   } catch (e) { }
 }
 BOOTMARK('requires_done');
@@ -75,7 +82,7 @@ const FACTS = dataFacts.create({ dbPath: path.join(HERE, 'facts.db'), liveCount:
 // captured. Every line carries the PID, and the exit handler captures the CALL
 // STACK that ended the process, so a death is always attributable.
 try {
-  const APPEND = (line) => { try { fs.appendFileSync(path.join(HERE, 'crash.log'), line + String.fromCharCode(10)); } catch (e) { } };
+  const APPEND = (line) => { try { crashAppend(line); } catch (e) { } };
   const STAMP = () => new Date().toISOString() + ' pid=' + process.pid;
   process.on('uncaughtException', (e) => { APPEND(STAMP() + ' UNCAUGHT ' + (e && e.stack ? e.stack : e)); process.exit(1); });
   process.on('unhandledRejection', (r) => APPEND(STAMP() + ' REJECTION ' + (r && r.stack ? r.stack : String(r))));
@@ -183,8 +190,7 @@ function dbLogError(scope, err) {
   // Do not depend on `state` here: it is in the temporal dead zone until
   // loadState() runs, so the detail goes straight to crash.log.
   try {
-    fs.appendFileSync(path.join(HERE, 'crash.log'),
-      new Date().toISOString() + ' pid=' + process.pid + ' DB_ERROR ' + scope + ' ' + detail + String.fromCharCode(10));
+    crashAppend(new Date().toISOString() + ' pid=' + process.pid + ' DB_ERROR ' + scope + ' ' + detail);
   } catch (e) { }
   try { console.error('[db] ' + scope + ':', detail); } catch (e) { }
 }
@@ -1075,10 +1081,10 @@ global.__KAI_TRANSMISSION_OFF = !state.transmission_enabled;
 // structures (provLog) that are not initialised yet at this point of module load,
 // and the RECOVERY path must never be able to crash the process it is recovering.
 try {
-  fs.appendFileSync(path.join(HERE, 'crash.log'), new Date().toISOString() +
+  crashAppend(new Date().toISOString() +
     ' BOOT source=' + STATE_SOURCE + ' safe_mode=' + (state.safe_mode ? 'YES' : 'no') +
     ' transmission=' + (state.transmission_enabled ? 'ON' : 'OFF') +
-    ' error=' + (STATE_LOAD_ERROR || 'none') + '\n');
+    ' error=' + (STATE_LOAD_ERROR || 'none'));
 } catch (e) { }
 // BOOT COUNTER: every process start bumps this; the tape PULSE prints it so
 // silent watchdog restart loops become visible.
@@ -5976,8 +5982,7 @@ function openPort() {
     if (e && e.code === 'EADDRINUSE') {
       console.error('[single-instance] REFUSED: port ' + PORT + ' is already held by another server. ONE SERVER ONLY - this process exits.');
       try {
-        fs.appendFileSync(path.join(HERE, 'crash.log'),
-          new Date().toISOString() + ' pid=' + process.pid + ' SINGLE_INSTANCE_REFUSED EADDRINUSE port=' + PORT + String.fromCharCode(10));
+        crashAppend(new Date().toISOString() + ' pid=' + process.pid + ' SINGLE_INSTANCE_REFUSED EADDRINUSE port=' + PORT);
       } catch (e2) { }
       process.exit(2);
     }
@@ -6035,14 +6040,12 @@ if (require.main === module) {
       const why = SINGLE_INSTANCE.explain(lock);
       console.error('[single-instance] ' + why);
       try {
-        fs.appendFileSync(path.join(HERE, 'crash.log'),
-          new Date().toISOString() + ' pid=' + process.pid + ' SINGLE_INSTANCE_REFUSED ' + JSON.stringify(lock.owner || {}) + String.fromCharCode(10));
+        crashAppend(new Date().toISOString() + ' pid=' + process.pid + ' SINGLE_INSTANCE_REFUSED ' + JSON.stringify(lock.owner || {}));
       } catch (e) { }
       process.exit(2);                 // a second server dies here, before it can touch the account
     }
     try {
-      fs.appendFileSync(path.join(HERE, 'crash.log'),
-        new Date().toISOString() + ' pid=' + process.pid + ' SINGLE_INSTANCE_ACQUIRED force=' + FORCE + String.fromCharCode(10));
+      crashAppend(new Date().toISOString() + ' pid=' + process.pid + ' SINGLE_INSTANCE_ACQUIRED force=' + FORCE);
     } catch (e) { }
     console.log('[single-instance] acquired (pid ' + process.pid + ') -> ' + LOCK_FILE);
     process.on('exit', () => { try { lock.release(); } catch (e) { } });
@@ -6058,8 +6061,7 @@ if (require.main === module) {
       if (!lease.ok) {
         console.error('[account-lock] ' + ACCOUNT_LOCK.explain(lease));
         try {
-          fs.appendFileSync(path.join(HERE, 'crash.log'),
-            new Date().toISOString() + ' pid=' + process.pid + ' ACCOUNT_LOCK_REFUSED ' + JSON.stringify(lease.holder || {}) + String.fromCharCode(10));
+          crashAppend(new Date().toISOString() + ' pid=' + process.pid + ' ACCOUNT_LOCK_REFUSED ' + JSON.stringify(lease.holder || {}));
         } catch (e) { }
         process.exit(3);
       }

@@ -1,6 +1,7 @@
 ﻿.env
 node_modules/
 *.log
+crash.log.*
 *.err
 *.pid
 state.json
