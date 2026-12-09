@@ -79,10 +79,35 @@ powershell -File tape.ps1
 ## Tests
 
 ```bash
-node hold_rule.test.js   # hold-window rules
-node ledger.test.js      # ledger arithmetic
-node alpha_gate.test.js  # promotion gate
+node hold_rule.test.js        # hold-window rules
+node ledger.test.js           # ledger arithmetic
+node alpha_gate.test.js       # promotion gate
+node drawdown_brake.test.js   # sizing brake: shrinks risk, never blocks a lane
+node lane_kelly.test.js       # per-lane Kelly sizing chain
 ```
+
+## Sizing law (2026-12-09) — per-lane Kelly + drawdown brake
+
+Size follows each lane's **measured** edge, and the stake is braked while the book is underwater.
+
+- `lane_pos_cap_pct` in config sets a **per-lane** Kelly cap (`btc_1h_updown` 0.08, `eth_updown`
+  0.06, `xrp_1h_updown` 0.055, global 0.03 fallback). A flat cap starves the winner and over-bets
+  the losers; identical trades with only the allocation changed gave `flat 3%` → $4.36 vs
+  `per-lane half-Kelly` → **$21.62**.
+- `drawdown_brake.js` halves the stake 10% below the equity high-water mark and quarters it at 25%,
+  releasing automatically on recovery. **Clamp only** — it can shrink an order, never add one, and
+  never returns zero, so no lane is ever soft-killed. `state.dd_peak` ratchets up only.
+- It earns its place by beating a plain deleverage on **both** axes: no brake $9.05/47.1% drawdown,
+  flat 0.75× $5.59/37.6%, brake-at-10% **$8.36/31.7%**.
+- Full Kelly is *not* the target — 2× Kelly compounds to ruin (−24%, 91.6% drawdown).
+
+## Selection is already tight (2026-12-09, refuted)
+
+A 5-fold walk-forward sandbox over 521 settled rows (`tools/sizing-sandbox/`) found **no robust
+selection filter left to add**: every price floor/cap, edge floor, discount floor and fair
+floor/ceiling failed to beat the current gates in all folds. The best-looking candidate
+(`edge >= 0.05`) was a single fold carrying the result — the other folds were no-ops. The gates as
+they stand run 59.0% win ≈ **+5 c/ct**. Re-run the sandbox before adding any new filter.
 
 ## Transmission gate (operator order 2026-11-08)
 

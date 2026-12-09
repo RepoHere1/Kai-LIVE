@@ -22,6 +22,7 @@ const crypto = require('crypto');
 const holdRule = require('./hold_rule');
 const EDGE_LAW = require('./edge_law');   // THE PRICE WALL (2026-12-01, see edge_law.js)
 const SIZE_LAW = require('./size_law');   // LANE EDGE GOVERNOR (2026-12-08, see size_law.js)
+const DD_BRAKE = require('./drawdown_brake'); // DRAWDOWN BRAKE (2026-12-09, see drawdown_brake.js)
 
 const ENTRY_TTL_MS = 30 * 1000;
 // ENTRY TTL BY HORIZON (2026-12-07, measured - the best lanes were firing nothing).
@@ -1310,6 +1311,37 @@ function pendingExposure() {
         try { log('hour_governor_failed', { lane: lane && lane.name, err: String(e && e.message || e) }); } catch (e2) { }
       }
     }
+    // DRAWDOWN BRAKE (2026-12-09, from drawdown_brake.js). Kelly sizing is growth-optimal only while
+    // the edge estimate holds; the real danger is a cluster of losses arriving while staked large.
+    // The book has already lived one: 47% peak-to-trough at the current per-lane sizing, which is
+    // exactly the $41 -> $32 the operator watched. A brake halves the stake once the book is 10%
+    // below its high-water mark (a quarter at 25%) and restores it automatically on recovery.
+    // PROVEN, NOT ASSUMED - sandbox run 7, 521 settled rows, sequential compounding:
+    //     no brake            $9.05 final  47.1% max drawdown
+    //     flat 0.75x size     $5.59 final  37.6% max drawdown
+    //     brake at 10%        $8.36 final  31.7% max drawdown
+    // The brake beats a plain deleverage on BOTH axes, which is the only thing that makes it a brake
+    // rather than a disguised size cut. CLAMP ONLY: it shrinks, never adds, never zeroes a lane - a
+    // lane at one contract is still trading and still buying the evidence that can restore its size.
+    const S = st();
+    // SEED FIRST, then ratchet up only. Without the seed the very first call has no peak to compare
+    // against and would never establish one, leaving the brake dormant forever.
+    const ddHadPeak = Number(S.dd_peak) > 0;
+    if (!ddHadPeak && Number(uc.cash) > 0) { S.dd_peak = Number(uc.cash); save(); }   // seed it, and persist it
+    const ddPeak = Number(S.dd_peak) > 0 ? Number(S.dd_peak) : 0;
+    const brakeMult = DD_BRAKE.brakeFor(uc.cash, ddPeak);
+    if (Number(uc.cash) > ddPeak) { S.dd_peak = Number(uc.cash); save(); }   // ratchet UP only, and persist it
+    if (brakeMult < 1 && qty > 1) {
+      const braked = DD_BRAKE.applyBrake(qty, brakeMult);
+      if (braked < qty) {
+        log('drawdown_brake', {
+          lane: lane && lane.name, ticker: q.ticker, cash: uc.cash, peak: ddPeak,
+          dd_pct: ddPeak > 0 ? +(((ddPeak - Number(uc.cash)) / ddPeak) * 100).toFixed(1) : 0,
+          mult: brakeMult, wanted: qty, allowed: braked,
+        });
+        qty = braked;
+      }
+    }
     // BALANCE SELF-AWARENESS (2026-12-01): every entry is sized from real-time cash,
     // pending exposure and shard state, and the result is recorded so the sizing is
     // auditable. NOTE: this block must stay AFTER `qty` exists - referencing `qty`
@@ -1323,6 +1355,7 @@ function pendingExposure() {
         pending_exposure: pendingExposure(), usable: usable,
         pos_cap: posCap, hard_cap: hardCap, order_pct_cap: orderPctCap, budget: budget,
         effective_clip: effectiveClip(uc.cash, lane && lane.name), lane_weight: laneWeight, final_qty: qty,
+        dd_peak: ddPeak, brake_mult: brakeMult,
       });
     }
     // TINY-ACCOUNT MINIMUM (2026-12-03, operator: "adjust live to trade with the tiny

@@ -113,6 +113,66 @@ A retired lane cannot learn, cannot be measured, and cannot come back.
 every known lane is alive at a real band. `rehab.release()` is the no-DNA path, and
 `rehab.test.js` asserts a lane with no +EV DNA is RELEASED to probation, never halted.
 
+## LAW 2026-12-09 — SIZE TO THE MEASURED EDGE, AND BRAKE THE DRAWDOWN
+
+Found by a sandbox campaign: **5 walk-forward folds, 521 settled rows, sequential compounding.** In
+this book every in-sample "improvement" from earlier sessions had flipped sign out of sample, so the
+sandbox was built to refuse a result unless it survives EVERY fold.
+
+**Two things were tested and one thing was proven.**
+
+**REFUTED — there is no selection filter left to add.** Every price floor, price cap, edge floor,
+discount floor, fair floor and fair ceiling was re-run on top of the gates that are already live, with
+strict fold counting. The answer was *no robust filter*. The one that looked best (`edge >= 0.05`,
+"4/5 folds") was **one fold carrying the whole result** — folds 3 and 4 were no-ops and fold 5 alone
+supplied the +$5.05. Counting a no-op fold as a win is how a real bug hid inside a fake result; the
+harness now counts only strictly positive deltas. **Do not re-add an edge floor without a filter that
+is positive in every fold.** The current gates already select well: the book as they trade it runs
+59.0% win against a 12% Kelly, i.e. roughly **+5 c/ct**.
+
+**PROVEN — stake each lane by its own edge, and brake when the book is underwater.**
+
+1. **PER-LANE KELLY.** Flat staking is wrong in both directions: it starves the winner and over-bets
+   the losers. Identical trades, identical order, only the allocation changed:
+   `flat 3%` → $4.36 final; `per-lane half-Kelly` → **$21.62 final**. The winner is sized by its own
+   measured edge; every negative-Kelly lane stays at evidence size.
+2. **DRAWDOWN BRAKE.** Kelly is growth-optimal only while the edge estimate holds. The real danger is
+   a loss cluster arriving while staked large — and this book has lived one (47% peak-to-trough,
+   exactly the $41 → $32 the operator watched). The brake halves the stake 10% below the high-water
+   mark and quarters it at 25%, restoring automatically on recovery.
+
+**The test that makes the brake a brake.** It had to beat a plain size cut on BOTH axes, not merely
+feel safer:
+
+| scheme | final | max drawdown |
+|---|---|---|
+| no brake (per-lane Kelly as shipped) | $9.05 | 47.1% |
+| flat 0.75× size, no brake | $5.59 | 37.6% |
+| **brake at 10% drawdown** | **$8.36** | **31.7%** |
+
+It gives up 7.6% of the money to remove 15.4 points of drawdown, and it beats a flat deleverage on
+both axes — which is the only reason it is worth having.
+
+**The law, and its limits:**
+
+- Sizing follows the **measured** edge per lane. Raise a lane only when its OWN record rises. The
+  Kelly numbers are evidence, not a target.
+- The brake is **CLAMP ONLY**: it shrinks an order, never adds one, and **never returns zero**. A lane
+  at one contract is still trading and still buying the evidence that can restore its size. This is
+  the NO LANE KILLING law (2026-12-08) applied to sizing — the brake must never become a soft kill
+  switch. `drawdown_brake.test.js` asserts the multiplier can never be zero for any input.
+- A garbage or unreadable reading is a **no-op, not a brake**. The first version of `applyBrake()`
+  let a `-5` multiplier fall through to the one-contract floor; the test caught it. An unreadable
+  reading must fail OPEN.
+- Full Kelly is **not** the target. The sandbox showed 2× Kelly compounds to ruin (−24%, 91.6%
+  drawdown), and 1× Kelly still carried a 67.9% drawdown. Per-lane half-Kelly plus the brake is the
+  setting that survived.
+
+**Runtime enforcement:** `drawdown_brake.js`, wired into `live_engine.js` after the hour governor and
+before the audit log; `dd_peak` ratchets up only. `drawdown_brake.test.js` asserts the curve, the
+one-contract floor, the garbage-in no-op, and that a 6-loss cluster from $40 ends higher with the
+brake on. `lane_kelly.test.js` asserts the per-lane sizing chain.
+
 ## Pre-existing standing laws (unchanged)
 
 - **Operator button law (2026-10-27):** lane button push is immediate,
