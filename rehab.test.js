@@ -1,5 +1,7 @@
 'use strict';
-// REHAB v2 unit tests: retrofit, death-spiral halt, no hospice, generation cap.
+// REHAB v2 unit tests, upgraded to the HOSPITAL LAW (2026-12-08): retrofit, re-admission,
+// discharge to full size, no hospices, no halves. There is no test here for a halt because there
+// is no halt: the law says a losing lane is admitted and cured, never killed.
 const assert = require('assert');
 const mod = require('./rehab.js');
 
@@ -48,7 +50,8 @@ function sickLane(n) {
 })();
 
 (() => {
-  // 2) DEATH SPIRAL: after treatment, 4 straight losses halt the generation at once.
+  // 2) DEATH SPIRAL IS A RE-ADMISSION, NOT A HALT (LAW 2026-12-08). Four straight losses buy the
+  //    lane a ward bed - one contract on ordinary gates - not a bullet.
   const recs = {};
   const trades = sickLane(80);
   const g = mk(trades, recs);
@@ -59,40 +62,99 @@ function sickLane(n) {
       opened: iso(treated + 1000 + i * 1000), closed_at: iso(treated + 1500 + i * 1000) });
   }
   const v = g.evaluate('eth_updown', 'refuted');
-  assert.strictEqual(v.allowed, false, 'death spiral must halt: ' + JSON.stringify(v));
-  assert.strictEqual(v.max_qty, 0);
-  assert.strictEqual(recs.eth_updown.status, 'halted');
-  assert.ok(/death spiral/.test(recs.eth_updown.halt_reason), recs.eth_updown.halt_reason);
-  assert.ok(recs.eth_updown.failed_dnas.length === 1, 'failed DNA recorded');
-  console.log('  death-spiral halt: ok');
+  assert.strictEqual(v.allowed, true, 'death spiral must NOT kill the lane: ' + JSON.stringify(v));
+  assert.strictEqual(v.max_qty, 1, 'the ward dose is one contract');
+  assert.strictEqual(recs.eth_updown.status, 'probation', 'a death spiral leaves the lane in the ward');
+  assert.notStrictEqual(recs.eth_updown.status, 'halted', 'no lane may ever be halted');
+  // The spiral is RECORDED even though there is no size left to revoke - the operator must see it.
+  assert.strictEqual(recs.eth_updown.spiral_n, 4, 'the spiral must be visible in the record');
+  assert.strictEqual(recs.eth_updown.streak, 4);
+  console.log('  death-spiral recorded, lane stays alive: ok');
 })();
 
 (() => {
-  // 3) NO HOSPICE: a lane with no +EV DNA is HALTED, never hospice, and not deleted.
+  // 3) NO CURE FOUND = EVIDENCE PROBATION, never death. The lane keeps trading at 1 contract on its
+  //    ORDINARY gates, so its record keeps growing and the next diagnosis has something to read.
   const losers = [];
   for (let i = 0; i < 60; i++) losers.push({ strategy: 'dead_lane', edge_at_entry: 0.1, entry_price: 0.5, pnl: -0.3,
     opened: iso(T0 + i * 1000), closed_at: iso(T0 + i * 1000 + 500) });
   const recs = {};
   const g = mk(losers, recs);
   const v = g.evaluate('dead_lane', 'refuted');
-  assert.strictEqual(v.allowed, false);
-  assert.strictEqual(recs.dead_lane.status, 'halted');
-  assert.notStrictEqual(recs.dead_lane.status, 'hospice');
-  // v1 migration: an old hospice record becomes halted (awaiting retrofit), never stays hospice.
-  const old = { legacy: { status: 'hospice', attempts: 1 } };
+  assert.strictEqual(v.allowed, true, 'a lane with no cure must be ADMITTED, not killed: ' + JSON.stringify(v));
+  assert.strictEqual(v.max_qty, 1);
+  assert.strictEqual(recs.dead_lane.status, 'probation');
+  assert.notStrictEqual(recs.dead_lane.status, 'halted');
+  assert.notStrictEqual(recs.dead_lane.status, 'hospice', 'there is no hospice - only a ward');
+  assert.ok(/evidence probation/.test(recs.dead_lane.release_reason), recs.dead_lane.release_reason);
+  // The ward DNA is permissive BY CONSTRUCTION: it refuses nothing, the ordinary gates decide.
+  assert.strictEqual(g.entryCheck('dead_lane', 0.05, 0.5).ok, true, 'the ward must not refuse ordinary entries');
+  assert.strictEqual(g.entryCheck('dead_lane', 0.30, 0.95).ok, true, 'the ward is permissive at the top too');
+  // LEGACY RESURRECTION: a stored halt/hospice is healed on read, never honoured.
+  const old = { legacy: { status: 'hospice', attempts: 1 }, dead: { status: 'halted', gen: 2, failed_dnas: [] } };
   mk([], old).report();
-  assert.strictEqual(old.legacy.status, 'halted');
-  console.log('  no-hospice + v1 migration: ok');
+  assert.strictEqual(old.legacy.status, 'probation', 'v1 hospice resurrected into the ward');
+  assert.strictEqual(old.dead.status, 'probation', 'a stored halt is resurrected, not obeyed');
+  assert.ok(/RESURRECTED/.test(old.dead.release_reason), old.dead.release_reason);
+  console.log('  no-cure admission + legacy resurrection: ok');
 })();
 
 (() => {
-  // 4) GENERATION CAP: a lane at the cap is halted with the cap reason, not retrofitted again.
-  const recs = { eth_updown: { status: 'halted', gen: 5, failed_dnas: [] } };
+  // 4) GENERATION CAP is not a death sentence: no further retrofits, but the lane stays in the ward
+  //    on ordinary gates where cohort evidence alone can still discharge it.
+  const recs = { eth_updown: { status: 'clean', gen: 5, failed_dnas: [] } };
   const g = mk(sickLane(80), recs);
   const v = g.evaluate('eth_updown', 'refuted');
-  assert.strictEqual(v.allowed, false);
-  assert.ok(/cap/.test(recs.eth_updown.halt_reason), recs.eth_updown.halt_reason);
-  console.log('  generation cap: ok');
+  assert.strictEqual(v.allowed, true, 'the cap must not kill: ' + JSON.stringify(v));
+  assert.strictEqual(v.max_qty, 1);
+  assert.strictEqual(recs.eth_updown.status, 'probation');
+  assert.ok(/cap/.test(recs.eth_updown.release_reason), recs.eth_updown.release_reason);
+  console.log('  generation cap keeps the lane alive: ok');
 })();
 
-console.log('REHAB V2 TESTS PASS');
+(() => {
+  // 5) DISCHARGE - "RETURN THEM TO WIN BIG". A ward lane whose own cohort earns DISCHARGE_EV per
+  //    contract over DISCHARGE_N trades gets FULL SIZE back: max_qty null, no ward ceiling.
+  const recs = { champ: { status: 'graduated', gen: 1, failed_dnas: [],
+    dna: { edge_bar: 0, price_min: 0, price_max: 1, side: null }, treated_at: iso(T0 - 5000) } };
+  const trades = [];
+  for (let i = 0; i < 24; i++) trades.push({ strategy: 'champ', edge_at_entry: 0.20, entry_price: 0.60, pnl: 0.5,
+    opened: iso(T0 + i * 1000), closed_at: iso(T0 + i * 1000 + 500) });
+  const g = mk(trades, recs);
+  const v = g.evaluate('champ', 'refuted');
+  assert.strictEqual(recs.champ.status, 'discharged', 'a proven cohort must be discharged: ' + JSON.stringify(v));
+  assert.strictEqual(v.allowed, true);
+  assert.strictEqual(v.verdict, 'proven');
+  assert.strictEqual(v.max_qty, null, 'DISCHARGED lane must get full size back (null ceiling)');
+  assert.ok(/DISCHARGED/.test(v.reason), v.reason);
+
+  // ...and if a discharged lane turns bad, it loses its SIZE, never its life.
+  for (let i = 0; i < 24; i++) trades.push({ strategy: 'champ', edge_at_entry: 0.20, entry_price: 0.60, pnl: -0.4,
+    opened: iso(T0 + 100000 + i * 1000), closed_at: iso(T0 + 100000 + i * 1000 + 500) });
+  const g2 = mk(trades, recs);
+  const v2 = g2.evaluate('champ', 'refuted');
+  assert.strictEqual(v2.allowed, true, 'size revocation must not kill the lane');
+  assert.strictEqual(v2.max_qty, 1);
+  assert.strictEqual(recs.champ.status, 'probation');
+  assert.ok(/size revoked|re-admitted/.test(recs.champ.release_reason), recs.champ.release_reason);
+  console.log('  discharge to full size + size revocation: ok');
+})();
+
+(() => {
+  // 6) RECONCILE - the ward is judged on a CLOCK. A lane that stops producing candidates must still
+  //    be able to earn its discharge; without reconcile() only an entry attempt would ever check.
+  const recs = { idle_champ: { status: 'graduated', gen: 1, failed_dnas: [],
+    dna: { edge_bar: 0, price_min: 0, price_max: 1, side: null }, treated_at: iso(T0 - 5000) } };
+  const trades = [];
+  for (let i = 0; i < 25; i++) trades.push({ strategy: 'idle_champ', edge_at_entry: 0.20, entry_price: 0.60, pnl: 0.5,
+    opened: iso(T0 + i * 1000), closed_at: iso(T0 + i * 1000 + 500) });
+  const g = mk(trades, recs);
+  const out = g.reconcile();
+  const me = out.filter((o) => o.lane === 'idle_champ')[0];
+  assert.ok(me, 'reconcile must report the lane');
+  assert.strictEqual(recs.idle_champ.status, 'discharged', 'a clock pass must discharge a proven cohort');
+  assert.strictEqual(me.max_qty, null, 'and hand back full size');
+  console.log('  reconcile discharges on the clock: ok');
+})();
+
+console.log('REHAB V2 TESTS PASS - hospital law (2026-12-08): no lane is ever killed');

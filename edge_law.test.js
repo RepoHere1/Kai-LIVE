@@ -140,7 +140,26 @@ assert.strictEqual(law.check('all_no_markets', 'NO', 0.46).ok, true, 'all_no 0.4
 assert.strictEqual(law.check('all_no_markets', 'NO', 0.29).ok, false, 'all_no 0.29 is below the global floor');
 assert.strictEqual(law.check('all_no_markets', 'NO', 0.10).ok, false, 'all_no 0.10 is below the global floor');
 
-// --- lane-scoped hours: superseded by the no-hour-block order above ---------
+// --- NO LANE KILLING (OPERATOR LAW 2026-12-08) ----------------------------------------------
+// "make it a matter of LAW that we dont kill lanes we code hospital them for the cure and return
+// them to win big." A retired lane is a lane with a band of `null`: it can never trade, so it can
+// never be measured, so it can never be healed. This block makes that state unrepresentable.
+const ALL_LANES = Object.keys(law.BANDS).concat(Object.keys(law.BAND_OVERRIDES));
+assert.ok(ALL_LANES.length >= 13, 'the lane roster is expected to be intact (got ' + ALL_LANES.length + ')');
+for (const lane of ALL_LANES) {
+  const b = law.bandFor(lane);
+  assert.ok(b !== null && b !== undefined, 'LAW 2026-12-08: ' + lane + ' must never be retired');
+  assert.ok(Number.isFinite(b.min) && Number.isFinite(b.max),
+    'LAW 2026-12-08: ' + lane + ' must carry a real band, got ' + JSON.stringify(b));
+  // and the hole a retired lane fell through must be closed too
+  const c = law.check(lane, 'NO', 0.80);
+  assert.strictEqual(c.retired, undefined, 'LAW 2026-12-08: ' + lane + ' must never report retired');
+  assert.ok(typeof c.ok === 'boolean', lane + ' always returns a decision');
+}
+// An UNKNOWN lane is treated as alive on CORE, not discarded.
+assert.ok(law.bandFor('a_lane_that_was_never_heard_of') !== null, 'unknown lanes get CORE, never null');
+
+
 // (formerly: xrp blocked at 05Z, eth_1h allowed at 05Z, ...). No lane carries a mask now; the
 // exhaustive loop further up already proves it for every lane and every hour of the day.
 

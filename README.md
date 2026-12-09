@@ -13,8 +13,15 @@ Node.js, zero build step, one process, one port: **8788**.
    Positions ride to settlement. Size is the loss limit.
 2. **Data-buy doctrine.** Per-order cap $0.50 (`effectiveClip`), ride to
    settlement, evidence is the product.
+3. **NO LANE KILLING — hospital, cure, return** (2026-12-08). A lane is never
+   retired, disabled or halted. A losing lane is *admitted* to evidence
+   probation (1 contract, ordinary gates), its own settled rows are mined for a
+   DNA that is +EV out-of-sample, and when its cohort earns `DISCHARGE_EV`/ct
+   over `DISCHARGE_N` trades it is *discharged back to full size*. Enforced by
+   `edge_law.bandFor()` (can never return `null`), `rehab.release()` (no halt
+   path exists), and `lane_law.test.js` (12 doomed lanes, 0 killed).
 
-Removal or change of either requires the operator's express written order.
+Removal or change of any of these requires the operator's express written order.
 
 ## Architecture (what each file is FOR)
 

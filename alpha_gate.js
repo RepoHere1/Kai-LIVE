@@ -20,8 +20,11 @@
 //       settled, so the lane's calibration and shadow pnl are MEASURED).
 //     * THE VACCINE (CALIB backtest over settled outcomes) corroborates in
 //       the report but cannot unlock a refuted lane.
-//   Verdicts: refuted -> hard block (max_qty 0). unproven -> 1 contract
-//   (earn proof at minimum size). proven -> lane config caps rule.
+//   Verdicts: refuted -> HOSPITAL, never a block (OPERATOR LAW 2026-12-08: no lane killing; rehab
+//   admits the lane to evidence probation at 1 contract and later discharges it back to full size).
+//   unproven -> 1 contract (earn proof at minimum size). proven -> lane caps rule.
+//   A lane that is zeroed is a lane that can never be measured, and a lane that cannot be measured
+//   can never be cured - so max_qty 0 is unrepresentable in this system now.
 //   The operator proof path (test_flag) is exempt - it exists to test the
 //   pipes, not to assert an edge.
 // ===========================================================================
@@ -156,13 +159,15 @@ function create(deps) {
       lane: laneName, allowed: v.verdict !== 'refuted', verdict: v.verdict, max_qty: maxQty,
       reason: (scope === 'pooled' ? 'pooled family: ' : '') + v.reason,
     };
-    // MEDICAL INTERVENTION (2026-11-10, operator commission): a refuted lane
-    // is retrofitted - an ENTRY DNA (edge bar + price band) mined from its own
-    // closed trades puts it back on 1-contract probation; no +EV DNA, a death
-    // spiral, or a refuted cohort halts it (0 contracts) until re-diagnosis.
-    // No hospice - a halt is treatment, not murder. See rehab.js.
-    if (base.verdict === 'refuted' && rehab) {
-      const o = rehab.evaluate(laneName, 'refuted');
+    // HOSPITAL (2026-11-10, restated by LAW 2026-12-08 "no lane killing"): a refuted lane is
+    // retrofitted - an ENTRY DNA (edge bar + price band) mined from its own closed trades puts it
+    // back on 1-contract probation; with no +EV DNA it is ADMITTED to evidence probation (1 contract,
+    // ordinary gates) so its record keeps growing; a ward lane whose cohort proves out is DISCHARGED
+    // back to full size. Nothing here returns 0 contracts. See rehab.js.
+    // The ward is consulted for ANY lane it already holds, not only refuted ones - a healed lane's
+    // pooled record still looks bad, so asking only on 'refuted' would freeze it in the ward forever.
+    if (rehab) {
+      const o = rehab.evaluate(laneName, base.verdict);
       if (o) return Object.assign({}, o, { lane: laneName, rehab: true });
     }
     return base;
@@ -174,7 +179,10 @@ function create(deps) {
     const vac = vaccine();
     return {
       at: new Date().toISOString(),
-      law: 'refuted = blocked, unproven = 1 contract, proven = lane caps rule; verdicts from outcomes only',
+      law: 'NO LANE KILLING (2026-12-08): refuted is never a death - the lane is admitted to evidence '
+        + 'probation (1 contract, ordinary gates), retrofitted to a measured DNA when one exists, and '
+        + 'DISCHARGED back to full size when its own cohort proves out; unproven = 1 contract; proven = '
+        + 'lane caps rule; verdicts from outcomes only',
       certainty: certCache.v || null,
       midbook: tradeClassVerdict(nonCert),
       vaccine: vac ? {

@@ -1201,6 +1201,24 @@ const REHAB = require('./rehab').create({
 // and a halted lane almost never produces one, which is the second half of the permanent-halt trap.
 // Now that a halted lane's record grows (settled shadows), give each halted lane one fresh look at
 // boot. ONLY already-halted lanes are touched: a clean or running lane can never be halted here.
+// WARD CLOCK (OPERATOR LAW 2026-12-08 "no lane killing"). A ward lane is judged by its OWN cohort,
+// and that judgement must not depend on a candidate arriving: a lane that stopped producing candidates
+// would sit at 1 contract forever even after its cohort had earned full size back - killed slowly,
+// which the law forbids. So the ward is reconciled at boot and then on a clock. reconcile() never
+// removes a lane: it can only promote probation -> graduated -> discharged, or demote a lane back to
+// the ward (1 contract) if its cohort turns negative.
+const WARD_MS = 60 * 1000;
+function reconcileWard(why) {
+  try {
+    const out = REHAB.reconcile() || [];
+    const promoted = out.filter((o) => o.status === 'discharged');
+    if (promoted.length) log('rehab_ward_discharged', { lanes: promoted, why });
+    return out;
+  } catch (e) {
+    try { log('rehab_reconcile_failed', { err: String(e && e.message || e), why }); } catch (e2) { }
+    return [];
+  }
+}
 (async () => {
   try { await loadShadowEvidence(); } catch (e) { }
   try {
@@ -1208,12 +1226,16 @@ const REHAB = require('./rehab').create({
     let n = 0;
     for (const lane of Object.keys(recs)) {
       const rec = recs[lane];
-      if (rec && rec.status === 'halted') { REHAB.evaluate(lane, 'refuted'); n++; }
+      if (rec && (rec.status === 'halted' || rec.status === 'hospice')) { REHAB.evaluate(lane, 'refuted'); n++; }
     }
-    if (n) log('rehab_boot_rediagnose', { lanes: n, shadow_rows: SHADOW_EVIDENCE.length });
+    if (n) log('rehab_boot_resurrect', { lanes: n, note: 'LAW 2026-12-08: halted lanes are healed into evidence probation, never obeyed', shadow_rows: SHADOW_EVIDENCE.length });
+    const ward = reconcileWard('boot');
+    log('rehab_ward_boot', { patients: ward.length, statuses: ward.reduce((a, o) => { a[o.status] = (a[o.status] || 0) + 1; return a; }, {}) });
     BOOTMARK('rediagnose_done');
   } catch (e) { try { log('rehab_boot_rediagnose_failed', { err: String(e && e.message || e) }); } catch (e2) { } }
 })();
+const wardTimer = setInterval(() => reconcileWard('clock'), WARD_MS);
+if (wardTimer.unref) wardTimer.unref();
 // DNA ENFORCEMENT AT BOOT (2026-12-03): runtime.rehab_dna_enforce=false lets a probation lane
 // trade on its ordinary gates while its record keeps being measured. That is how a lane frozen
 // at 'edge >= 0.2' from a months-old tune gets to prove or disprove itself instead of being

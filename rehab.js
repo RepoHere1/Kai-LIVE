@@ -8,20 +8,24 @@
 // its own closed trades:  dna = { edge_bar, price_min, price_max }.
 //
 // LAWS
-//  1. DEATH-SPIRAL HALT (no mercy, immediate): a generation on probation (or
-//     graduated) that loses DEATH_SPIRAL_LOSSES trades in a row, or whose
-//     cohort EV falls to PROBATION_REFUTE_EV over >= MIN_PROBATION_N trades,
-//     is HALTED at once: 0 contracts. That generation's DNA is recorded as
-//     failed and can never be re-adopted.
-//  2. RETROFIT (mercy on the brain): a halted or refuted lane searches a small
-//     DNA grid over its own record. A DNA is adopted only if it is +EV on its
-//     matching trades (n >= MIN_REPLAY_N) AND +EV on the most recent half of
-//     those trades (out-of-sample guard against the luckiest cell). The new
+//  0. NO LANE KILLING (OPERATOR LAW 2026-12-08, supersedes the halt of 1 and 4): a lane is never
+//     retired, parked or abandoned. Every failure is an ADMISSION to evidence probation - one
+//     contract, ORDINARY gates, no DNA invented - so the lane keeps trading and keeps producing the
+//     rows its own cure is mined from. Nothing in this module may return max_qty 0. See release().
+//  1. RE-ADMISSION (replaces the death-spiral halt): a generation on probation (or graduated) that
+//     loses DEATH_SPIRAL_LOSSES trades in a row, or whose cohort EV falls to PROBATION_REFUTE_EV over
+//     >= MIN_PROBATION_N trades, is RE-ADMITTED to evidence probation: 1 contract, ordinary gates.
+//     That generation's DNA is recorded as failed and can never be re-adopted. It is NOT halted.
+//  2. RETROFIT (mercy on the brain): a clean or full-ward lane searches a small DNA grid over its own
+//     record. A DNA is adopted only if it is +EV on its matching trades (n >= MIN_REPLAY_N) AND +EV
+//     on the most recent half of those trades (out-of-sample guard against the luckiest cell). The new
 //     generation trades 1 contract under that DNA.
-//  3. MEASURED: at most GEN_CAP generations per lane. A generation is judged
-//     only on trades it took itself (closed after treated_at, matching DNA).
-//  4. NO HOSPICE: a lane with no positive DNA is HALTED (0 contracts), not
-//     deleted. It is re-diagnosed as its record grows.
+//  3. MEASURED: at most GEN_CAP waves of reconstruction per lane. Past the cap the lane stays in the
+//     ward on ORDINARY gates (it is never parked), and cohort evidence alone can still discharge it.
+//  4. DISCHARGE, NOT HOSPICE: a ward lane whose own cohort earns DISCHARGE_EV per contract over
+//     DISCHARGE_N trades is DISCHARGED to full size (max_qty null -> order_pct_of_equity, size_law
+//     and alpha_max_qty govern). "Return them to win big" is part of the law: a lane held at one
+//     contract forever is a lane killed slowly.
 // ===========================================================================
 
 const MIN_REPLAY_N = 20;            // matching trades a DNA needs to count as proof
@@ -30,7 +34,9 @@ const BLEED_LIVE_EV = -0.15;        // live EV/trade below this: no paper (shado
 const MIN_PROBATION_N = 15;         // cohort size before cohort EV can halt/graduate
 const DEATH_SPIRAL_LOSSES = 4;      // straight losses on a generation = immediate halt
 const PROBATION_REFUTE_EV = -0.02;  // cohort EV at/below this halts the generation
-const PROBATION_GRADUATE_EV = 0.01; // cohort EV at/above this graduates it
+const PROBATION_GRADUATE_EV = 0.01; // cohort EV at/above this graduates it (1 contract, re-earning)
+const DISCHARGE_N = 20;             // ward cohort that can earn FULL SIZE back (law 2026-12-08)
+const DISCHARGE_EV = 0.04;          // c/ct the cohort must show to be discharged to full size
 const GEN_CAP = 5;                  // max retrofits per lane
 const REDIAGNOSE_MS = 60 * 1000;    // retrofit search is rate-limited
 const EDGE_BARS = [0, 0.02, 0.03, 0.05, 0.08, 0.10, 0.12, 0.15, 0.18, 0.20, 0.23, 0.26, 0.30];
@@ -58,6 +64,9 @@ function create(deps) {
   const closeTs = (t) => String(t.closed_at || t.exit_timestamp || '');
   const evOf = (arr) => (arr.length ? arr.reduce((a, t) => a + num(t.pnl), 0) / arr.length : 0);
   const diagCache = {};
+  // The ward dose (OPERATOR LAW 2026-12-08): permissive BY CONSTRUCTION so it refuses nothing and
+  // the ordinary gates decide. Declared up here so rec() can resurrect a halted lane at boot.
+  const WARD_DNA = { edge_bar: 0, price_min: 0, price_max: 1, side: null, label: 'evidence probation (ordinary gates)' };
   // Best +EV cell that still failed a proof bar, so a halt can explain itself (see nearNote()).
   let lastNear = null;
   function nearNote() {
@@ -65,12 +74,24 @@ function create(deps) {
     return ' | closest +EV cell edge>=' + lastNear.dna.edge_bar + ' price[' + lastNear.dna.price_min + ',' + lastNear.dna.price_max + '] n=' + lastNear.n + ' ev=' + lastNear.ev + ' (needs n>=' + MIN_REPLAY_N + ')';
   }
 
-  // v1 -> v2 migration: a v1 'hospice' becomes 'halted' (eligible for retrofit).
+  // HOSPITAL LAW (2026-12-08): a lane that was halted or hospiced is RESURRECTED into the ward the
+  // moment its record is read. There is no such thing as a dead lane, so a stale 'halted' in the
+  // runtime state is a bug, not a policy - we heal it here rather than honour it.
   function rec(lane) {
     const all = getRecords();
     if (!all[lane]) all[lane] = { status: 'clean', gen: 0, attempts: 0, failed_dnas: [] };
     const r = all[lane];
-    if (r.status === 'hospice') { r.status = 'halted'; r.halt_reason = r.halt_reason || 'v1 hospice: awaiting retrofit'; }
+    if (r.status === 'hospice' || r.status === 'halted') {
+      const why = r.halt_reason || (r.status === 'hospice' ? 'v1 hospice' : 'legacy halt');
+      r.status = 'probation';
+      r.dna = WARD_DNA;
+      r.treated_at = new Date().toISOString();
+      r.released_at = r.treated_at;
+      r.release_reason = 'RESURRECTED by OPERATOR LAW 2026-12-08 (no lane killing): was ' + why;
+      r.halt_reason = null;
+      r.cohort_n = 0; r.cohort_ev = null; r.streak = 0;
+      log('rehab_resurrect', { lane, was: why });
+    }
     if (!r.failed_dnas) r.failed_dnas = [];
     if (r.gen == null) r.gen = 0;
     return r;
@@ -170,14 +191,42 @@ function create(deps) {
     for (let i = sorted.length - 1; i >= 0 && num(sorted[i].pnl) <= 0; i--) k++;
     return k;
   }
-  function halt(lane, r, why, extra) {
+  // ---- HOSPITAL, NOT GRAVEYARD (OPERATOR LAW 2026-12-08) -------------------
+  // "make it a matter of LAW that we dont kill lanes we code hospital them for the cure and return
+  // them to win big." A lane is NEVER retired or parked. Every failure is an ADMISSION: evidence
+  // probation - one contract, ORDINARY gates, no DNA invented - so the lane keeps trading and keeps
+  // producing the rows its own cure is mined from. Nothing in this module may return max_qty 0.
+  // The ward DNA is permissive BY CONSTRUCTION (edge>=0, price[0,1], both sides) so it refuses
+  // nothing; the ordinary gates (edge_law floor/skip, min_fair_entry, the price wall) decide.
+  // (WARD_DNA is declared above, next to diagCache.)
+  function release(lane, r, why, extra) {
     if (r.dna) {
       const key = dnaKey(r.dna);
-      if (!r.failed_dnas.includes(key)) r.failed_dnas.push(key);
+      if (key !== dnaKey(WARD_DNA) && !r.failed_dnas.includes(key)) r.failed_dnas.push(key);
     }
-    r.status = 'halted'; r.halt_reason = why; r.halted_at = new Date().toISOString();
-    log('rehab_halt', Object.assign({ lane, gen: r.gen, dna: r.dna, reason: why }, extra || {}));
-    r.dna = null; r.treated_at = null;
+    const from = r.status;
+    const alreadyInWard = (from === 'probation' || from === 'graduated' || from === 'discharged');
+    r.status = 'probation';
+    r.dna = WARD_DNA;
+    // Keep a continuous evidence window for a lane that is merely demoted inside the ward: resetting
+    // treated_at on every re-admission would wipe cohort_n each cycle, so the lane could never
+    // accumulate the rows that would have earned it a discharge - killed slowly. Start the clock only
+    // when the lane is genuinely (re-)admitted from outside the ward.
+    const opened = alreadyInWard && r.treated_at ? r.treated_at : new Date().toISOString();
+    r.treated_at = opened;
+    r.released_at = new Date().toISOString();
+    r.release_reason = why;
+    r.halt_reason = null;
+    r.streak = 0;
+    log('rehab_release', Object.assign({ lane, gen: r.gen, from, reason: why }, extra || {}));
+    return r;
+  }
+  function halt(lane, r, why, extra) {
+    // FORBIDDEN BY LAW 2026-12-08. Kept ONLY so that a legacy call site cannot kill a lane - any
+    // halt() is rerouted into the ward. If rehab_halt_forbidden appears in the log, find the caller
+    // and delete the call: there is no such thing as a halt any more.
+    log('rehab_halt_forbidden', { lane, reason: why });
+    return release(lane, r, why, extra);
   }
   function adopt(lane, r, found, why) {
     r.gen += 1; r.attempts = (r.attempts || 0) + 1;
@@ -190,10 +239,18 @@ function create(deps) {
   function verdictOf(lane, r) {
     const dna = r.dna || {};
     if (r.status === 'halted') {
-      return { allowed: false, verdict: 'refuted', max_qty: 0, reason: 'REHAB halted (gen ' + r.gen + '): ' + (r.halt_reason || '?') };
+      // UNREACHABLE BY LAW 2026-12-08 - nothing sets 'halted' any more. Tripwire only.
+      console.error('[rehab] LAW BROKEN: ' + lane + ' is halted - resurrecting into the ward');
+      r.status = 'probation'; r.dna = WARD_DNA; r.halt_reason = null;
     }
     const dnaTxt = 'DNA gen ' + r.gen + ' edge>=' + dna.edge_bar + ' price[' + dna.price_min + ',' + dna.price_max + ']' + (dna.side ? ' side=' + dna.side : '');
     const common = { min_edge: dna.edge_bar, price_min: dna.price_min, price_max: dna.price_max, dna, rehab: true };
+    // DISCHARGED: the lane won its size back. max_qty null = no ward ceiling; order_pct_of_equity,
+    // size_law and alpha_max_qty govern from here. THIS is "return them to win big".
+    if (r.status === 'discharged') {
+      return Object.assign({}, common, { allowed: true, verdict: 'proven', max_qty: null,
+        reason: 'REHAB DISCHARGED (full size restored): ' + dnaTxt + ' cohort n=' + r.cohort_n + ' ev=' + r.cohort_ev });
+    }
     if (r.status === 'probation') {
       return Object.assign({}, common, { allowed: true, verdict: 'probation', max_qty: 1,
         reason: 'REHAB probation: ' + dnaTxt + ' (cohort n=' + r.cohort_n + ' ev=' + r.cohort_ev + ')' });
@@ -204,35 +261,80 @@ function create(deps) {
     }
     return null;
   }
-  // ---- EVALUATE: called by the alpha gate when the base verdict is 'refuted' --
-  // Returns a verdict override (probation/graduated/halted) or null.
+  // ---- JUDGE ONE PATIENT (LAW 2026-12-08) -----------------------------------
+  // One place decides a ward lane's state from its OWN cohort. Called by evaluate() when a candidate
+  // arrives AND by reconcile() on a clock, so a lane's fate never depends on a candidate showing up.
+  function judgeWard(lane, r) {
+    const cohort = cohortOf(lane, r);
+    const ev = evOf(cohort);
+    r.cohort_n = cohort.length; r.cohort_ev = Number(ev.toFixed(4));
+    r.streak = trailingLosses(cohort);
+    const alreadyWard = r.status === 'probation';
+    if (r.streak >= DEATH_SPIRAL_LOSSES) {
+      // Already in the ward means already at 1 contract on permissive gates - there is nothing left
+      // to take away, so re-releasing every cycle would only churn the state and the log. The spiral
+      // is still RECORDED, because the operator has to be able to see it.
+      if (!alreadyWard) {
+        release(lane, r, 're-admitted: ' + r.streak + ' straight losses on gen ' + r.gen + ' (ward: 1 contract, ordinary gates)', { cohort_n: cohort.length, cohort_ev: r.cohort_ev });
+      }
+      if (r.spiral_n !== r.streak) {
+        r.spiral_n = r.streak; r.spiral_at = new Date().toISOString();
+        log('rehab_spiral_noted', { lane, streak: r.streak, cohort_n: cohort.length, cohort_ev: r.cohort_ev, note: 'in the ward: no size to revoke, lane keeps trading at 1 contract' });
+      }
+    } else if (cohort.length >= MIN_PROBATION_N && ev <= PROBATION_REFUTE_EV) {
+      if (!alreadyWard) {
+        // A DISCHARGED lane that goes negative loses its SIZE, not its life: back to the ward.
+        release(lane, r, (r.status === 'discharged' ? 'size revoked: cohort EV ' : 're-admitted: cohort EV ')
+          + r.cohort_ev + ' over n=' + cohort.length + ' (ward: 1 contract, ordinary gates)', { cohort_n: cohort.length, cohort_ev: r.cohort_ev });
+      }
+    } else if (alreadyWard && cohort.length >= MIN_PROBATION_N && ev >= PROBATION_GRADUATE_EV) {
+      r.status = 'graduated'; r.graduated_at = new Date().toISOString();
+      log('rehab_graduated', { lane, gen: r.gen, cohort_n: cohort.length, cohort_ev: r.cohort_ev });
+    }
+    // DISCHARGE: the ward earns full size back on its own measured cohort. "Return them to win big."
+    if (r.status === 'graduated' && cohort.length >= DISCHARGE_N && ev >= DISCHARGE_EV) {
+      r.status = 'discharged'; r.discharged_at = new Date().toISOString();
+      log('rehab_discharged', { lane, gen: r.gen, cohort_n: cohort.length, cohort_ev: r.cohort_ev, reason: 'cohort earned full size' });
+    }
+    return verdictOf(lane, r);
+  }
+
+  // RECONCILE (LAW 2026-12-08): the ward is judged on a CLOCK, not only when a candidate happens to
+  // arrive. Without this, a lane that stopped producing candidates could sit at 1 contract forever
+  // even after its cohort had earned full size back - killed slowly, which the law forbids. Wired to
+  // server.js at boot and on an interval. Safe to call at any time; returns what changed.
+  function reconcile() {
+    const all = getRecords() || {};
+    const out = [];
+    for (const lane of Object.keys(all)) {
+      const r = rec(lane);
+      if (r.status === 'probation' || r.status === 'graduated' || r.status === 'discharged') {
+        const v = judgeWard(lane, r);
+        out.push({ lane, status: r.status, cohort_n: r.cohort_n, cohort_ev: r.cohort_ev, max_qty: v && v.max_qty });
+      }
+    }
+    return out;
+  }
+
+  // ---- EVALUATE: called by the alpha gate on every candidate -------------------
+  // Returns a verdict override (probation/graduated/discharged) or null.
   function evaluate(lane, baseVerdict) {
-    if (baseVerdict !== 'refuted') return null;
+    // THE WARD GOVERNS ITS PATIENTS (LAW 2026-12-08). A lane that is already admitted is judged by
+    // its own cohort WHATEVER the pooled gate says - otherwise "return them to win big" can never
+    // fire: a healed lane's pooled record still looks bad, the gate stops asking, and the discharge
+    // check never runs. Refuted lanes are evaluated too, as before.
+    if (baseVerdict !== 'refuted') {
+      const cur = (getRecords() || {})[lane];
+      const inWard = cur && (cur.status === 'probation' || cur.status === 'graduated' || cur.status === 'discharged' || cur.status === 'halted' || cur.status === 'hospice');
+      if (!inWard) return null;
+    }
     const r = rec(lane);
     const es = evidenceSet(lane);
 
-    // 1) A live generation: judge it on its own cohort, no mercy.
-    if (r.status === 'probation' || r.status === 'graduated') {
-      const cohort = cohortOf(lane, r);
-      const ev = evOf(cohort);
-      r.cohort_n = cohort.length; r.cohort_ev = Number(ev.toFixed(4));
-      r.streak = trailingLosses(cohort);
-      if (r.streak >= DEATH_SPIRAL_LOSSES) {
-        halt(lane, r, 'death spiral: ' + r.streak + ' straight losses on gen ' + r.gen, { cohort_n: cohort.length, cohort_ev: r.cohort_ev });
-      } else if (cohort.length >= MIN_PROBATION_N && ev <= PROBATION_REFUTE_EV) {
-        halt(lane, r, 'cohort refuted: EV ' + r.cohort_ev + ' over n=' + cohort.length, { cohort_n: cohort.length, cohort_ev: r.cohort_ev });
-      } else if (r.status === 'probation' && cohort.length >= MIN_PROBATION_N && ev >= PROBATION_GRADUATE_EV) {
-        r.status = 'graduated'; r.graduated_at = new Date().toISOString();
-        log('rehab_graduated', { lane, gen: r.gen, cohort_n: cohort.length, cohort_ev: r.cohort_ev });
-      }
-      if (r.status === 'halted') {
-        // A halt STANDS for one measured cycle: the retrofit search waits
-        // REDIAGNOSE_MS so a death spiral is never chained straight into a
-        // new generation inside the same decision.
-        diagCache[lane] = Date.now();
-        return verdictOf(lane, r);
-      }
-      return verdictOf(lane, r);
+    // 1) A live generation: judge it on its own cohort, no mercy - but the sentence is the WARD,
+    //    never the grave (OPERATOR LAW 2026-12-08).
+    if (r.status === 'probation' || r.status === 'graduated' || r.status === 'discharged') {
+      return judgeWard(lane, r);
     }
 
     // 2) Halted or clean: retrofit a new DNA from the lane's own record
@@ -252,18 +354,19 @@ function create(deps) {
       const pooled = shadows.length ? es.set.concat(shadows) : es.set;
       r.scope = es.scope + (shadows.length ? '+shadow' : '');
       if (r.gen >= GEN_CAP) {
-        r.status = 'halted';
-        r.halt_reason = 'generation cap ' + GEN_CAP + ' reached: no further retrofits';
+        // CAP IS NOT A DEATH SENTENCE (LAW 2026-12-08): no further retrofits, but the lane keeps
+        // trading in the ward on ORDINARY gates, where its own cohort can still discharge it.
+        release(lane, r, 'generation cap ' + GEN_CAP + ' reached: no further retrofits, staying in the ward on ordinary gates');
         return verdictOf(lane, r);
       }
       // Live evidence (es.set) is passed as the VETO set: a cell the lane really lost in is refused.
       const found = searchDna(pooled, r.failed_dnas, es.set);
       if (found) {
         adopt(lane, r, found, r.scope);
-      } else if (r.status !== 'halted') {
-        halt(lane, r, 'no DNA replays +EV out-of-sample (scope ' + r.scope + ', n=' + pooled.length + ')' + nearNote(), {});
       } else {
-        r.halt_reason = 'no DNA replays +EV out-of-sample (scope ' + r.scope + ', n=' + pooled.length + ')' + nearNote();
+        // NO CURE FOUND TODAY - the lane is still not killed (LAW 2026-12-08). It goes to evidence
+        // probation: 1 contract, ordinary gates, so tomorrow's rows are what the next diagnosis reads.
+        release(lane, r, 'no DNA replays +EV out-of-sample (scope ' + r.scope + ', n=' + pooled.length + ')' + nearNote() + ' - admitted to evidence probation');
       }
     }
     return verdictOf(lane, r);
@@ -281,7 +384,7 @@ function create(deps) {
   function setEnforce(v) { ENFORCE_DNA = v !== false; }
   function entryCheck(lane, edge, price) {
     const r = getRecords()[lane];
-    if (!r || (r.status !== 'probation' && r.status !== 'graduated') || !r.dna) return { ok: true };
+    if (!r || (r.status !== 'probation' && r.status !== 'graduated' && r.status !== 'discharged') || !r.dna) return { ok: true };
     const d = r.dna;
     if (!ENFORCE_DNA) return { ok: true, dna: d, bypassed: true };
     const e = num(edge), p = num(price);
@@ -297,18 +400,22 @@ function create(deps) {
       lanes[lane] = {
         status: r.status, gen: r.gen || 0, attempts: r.attempts || 0, scope: r.scope || 'own',
         dna: r.dna || null, halt_reason: r.halt_reason || null, treated_at: r.treated_at || null,
+        released_at: r.released_at || null, release_reason: r.release_reason || null,
         cohort_n: r.cohort_n != null ? r.cohort_n : null, cohort_ev: r.cohort_ev != null ? r.cohort_ev : null,
         streak: r.streak || 0, failed_dnas: r.failed_dnas || [], diagnosis: r.last_diagnosis || null,
       };
     }
     return {
       at: new Date().toISOString(),
-      law: 'no hospice: a refuted lane is retrofitted to a measured DNA (1 contract), halted at once on a death spiral or refuted cohort, capped at ' + GEN_CAP + ' generations',
+      law: 'NO LANE KILLING (2026-12-08): no lane is ever retired or halted. A refuted lane is retrofitted to a '
+        + 'measured DNA (1 contract); with no DNA it is ADMITTED to evidence probation (1 contract, ordinary gates) '
+        + 'so its record keeps growing; a ward lane whose cohort earns ' + DISCHARGE_EV + '/ct over n>=' + DISCHARGE_N
+        + ' is DISCHARGED to full size. Cap ' + GEN_CAP + ' generations of reconstruction per lane, never a death.',
       lanes,
     };
   }
 
-  return { evaluate, entryCheck, report, setEnforce };
+  return { evaluate, entryCheck, report, setEnforce, reconcile };
 }
 
 module.exports = { create };

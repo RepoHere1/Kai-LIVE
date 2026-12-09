@@ -94,9 +94,26 @@ const DEFAULT_EDGE_FLOOR = 0.03;
 
 function bandFor(strategy) {
   const s = String(strategy || '');
+  // NO LANE KILLING (OPERATOR LAW 2026-12-08). A band of `null` used to mean "retired", which is a
+  // lane silently deleted from the book. That is forbidden, in BOTH tables. A null is treated as a
+  // law-violation attempt: the lane is RESURRECTED onto CORE so it keeps trading and keeps producing
+  // the evidence a cure needs - hospital, not graveyard - and the attempt is logged loudly so it
+  // cannot be made quietly.
+  const pick = (tbl, name) => {
+    if (!Object.prototype.hasOwnProperty.call(tbl, name)) return undefined;
+    const v = tbl[name];
+    if (v === null) {
+      console.error('[edge_law] LAW VIOLATION ATTEMPT: ' + name + ' was set to null (retired) in ' +
+        'this table. OPERATOR_LAWS 2026-12-08 forbids killing a lane - resurrected to CORE instead.');
+      return CORE;
+    }
+    return v;
+  };
   // Per-lane DNA wins over the generic table, and over CORE.
-  if (Object.prototype.hasOwnProperty.call(BAND_OVERRIDES, s)) return BAND_OVERRIDES[s];
-  if (Object.prototype.hasOwnProperty.call(BANDS, s)) return BANDS[s];
+  const over = pick(BAND_OVERRIDES, s);
+  if (over !== undefined) return over;
+  const band = pick(BANDS, s);
+  if (band !== undefined) return band;
   return CORE;
 }
 function minEdgeFor(strategy) {
@@ -128,11 +145,11 @@ function check(strategy, side, price) {
   const px = Number(price);
   if (!Number.isFinite(px)) return { ok: false, reason: 'edge_law: no price' };
   const band = bandFor(strategy);
+  // UNREACHABLE BY LAW (2026-12-08): bandFor() can no longer return null, because "retired" is
+  // forbidden. Kept as a tripwire - if this ever fires, a lane was killed and the law was broken.
   if (band === null) {
-    return {
-      ok: false, retired: true,
-      reason: 'edge_law: ' + strategy + ' is retired on settled evidence (see edge_law.js)',
-    };
+    console.error('[edge_law] LAW BROKEN: bandFor returned null for ' + strategy + ' - resurrecting on CORE');
+    return { ok: true, band: CORE, breakeven: breakeven(px), resurrected: true };
   }
   // SIDE BAN: a lane that is 0-for-N on one side must not buy it again.
   if (!allowsSide(strategy, side)) {

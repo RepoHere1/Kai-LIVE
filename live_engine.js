@@ -959,6 +959,16 @@ function pendingExposure() {
       if (av && av.max_qty != null) {
         opts = Object.assign({}, opts, { maxQty: Math.min((opts && opts.maxQty) || av.max_qty, av.max_qty) });
       }
+      // RETURN THEM TO WIN BIG (OPERATOR LAW 2026-12-08). alpha_max_qty sat in state.json read by
+      // NOTHING, so a lane the gate allowed with no ceiling of its own (a DISCHARGED ward lane, a
+      // proven lane) still fell through to whatever the round-risk maths said - usually 1 contract.
+      // A healed lane that cannot size up was killed slowly, so the ceiling is now live.
+      if (av && av.max_qty == null) {
+        const amq = Number((st() && st().alpha_max_qty));
+        if (Number.isFinite(amq) && amq > 0) {
+          opts = Object.assign({}, opts, { maxQty: Math.min((opts && opts.maxQty) || amq, amq) });
+        }
+      }
       // REHAB DNA (2026-11-10): a lane on probation trades only inside its measured DNA -
       // edge bar AND price band. The treatment IS the DNA.
       // SWITCHABLE (2026-12-03): runtime.rehab_dna_enforce=false lets the lane trade on its

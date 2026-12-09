@@ -3,6 +3,25 @@
 This folder is **real money**. The full awakening document lives in the other repo:
 `Kai-Mirror\AWAKEN.md`. Read that one first; this file is what is specific to LIVE.
 
+## LAW 2026-12-08 — NO LANE KILLING. HOSPITAL, CURE, RETURN.
+
+Before you tune anything here: **you may not kill a lane.** Not by retiring it, not by zeroing it,
+not by turning it off because it "keeps losing". The operator's order, verbatim: *"make it a matter
+of LAW that we dont kill lanes we code hospital them for the cure and return them to win big."*
+
+A losing lane is **admitted** (1 contract, ordinary gates, no DNA invented), **diagnosed** (its own
+settled rows mined for a DNA that is +EV in both halves out-of-sample) and **returned** (discharged
+back to full size once its cohort earns `DISCHARGE_EV`/ct over `DISCHARGE_N` trades).
+
+Why it is law and not taste: `btc_1h_updown` once read "no DNA replays +EV out-of-sample" on a
+sample that was 93% `stop_loss` exits the EXIT LAW has since deleted — one signature from being cut
+on evidence describing code that no longer runs. It is now the most profitable lane in the book
+(+$16.36, 64.9% win, t=3.21). A retired lane cannot learn, cannot be measured, and cannot come back.
+
+Enforced in code, not in prose: `edge_law.bandFor()` cannot return `null`; `rehab.release()` is the
+only sentence and `halt()` is a shim that reroutes into the ward; `lane_law.test.js` sweeps 12
+catastrophically losing lanes through the real gate and asserts **0 killed**. See `OPERATOR_LAWS.md`.
+
 ## This book, right now (2026-12-03 handoff)
 
 ```
