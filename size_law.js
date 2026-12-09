@@ -35,30 +35,48 @@
 // the clock being switched off.
 // ===========================================================================
 
-// Measured net expectancy per CONTRACT, this book's settled ledger SINCE 2026-12-01 (590 trades),
-// refreshed 2026-12-08. Maker fills report fee 0 on the exchange, so this is nearly gross.
+// Measured net expectancy per CONTRACT, this book's settled ledger SINCE 2026-12-01,
+// RE-DERIVED 2026-12-09 from 673 clean settled rows (682 minus 9 confirmed phantom duplicates,
+// -$2.47, removed by the market|side|entry|qty identity rule in server.js bookClosedTrade).
+// Maker fills report fee 0 on the exchange, so this is nearly gross.
 //
-//   lane                  n   win%   net/ct    NET $      t
-//   btc_1h_updown       112    64%   +0.138  +$15.37   +3.03   <- the engine
-//   eth_updown          118    59%   +0.066   +$7.89   +1.52
-//   xrp_1h_updown        23    57%   +0.020   +$0.45   +0.22
-//   xrp_updown           96    52%   +0.007   +$0.63   +0.13
-//   btc_updown           98    55%   -0.001   -$0.13   -0.03
-//   certainty             2    50%   -0.315   -$0.63   -0.76
-//   eth_1h_updown        52    42%   -0.066   -$3.42   -0.97
-//   hyperliquid_updown   89    49%   -0.042   -$3.72   -0.80
+//   lane                  n   win%   net/ct    NET $      t    recent-40      tier now
+//   btc_1h_updown       125   65.6%  +0.130  +$20.68   +3.36  +0.091 t=1.40  PROVEN 1.00
+//   eth_updown          126   58.7%  +0.043   +$5.57   +1.37  -0.047 t=-0.12  POSITIVE 0.60 (was 0.75)
+//   xrp_1h_updown        24   58.3%  +0.027   +$0.63   +0.37  same            POSITIVE 0.60
+//   all_no_markets       16   56.3%  +0.016   +$0.25   +0.12  same            EVIDENCE 0.35
+//   xrp_updown          104   52.9%  +0.009   +$0.94   +0.19  +0.005 t=0.06   EVIDENCE 0.35
+//   eth_1h_updown        61   47.5%  -0.027   -$1.64   -0.43  +0.015 t=0.19   EVIDENCE 0.35
+//   btc_updown          115   52.2%  -0.029   -$3.33   -0.64  -0.041 t=-0.52  EVIDENCE 0.35
+//   hyperliquid_updown   98   50.0%  -0.039   -$3.84   -0.85  -0.021 t=-0.27  EVIDENCE 0.35
+//   certainty             3   66.7%  -0.173   -$0.52   -0.62  same            EVIDENCE 0.35
+//   hyperliquid_1h_updown 1  100.0%  +0.320   +$0.32    0.00  n=1             EVIDENCE 0.35
 //
-// btc_1h_updown + eth_updown = +$23.26 of the +$24.34 that the winners made. The four negatives
-// cost -$7.90. Size belongs on the first two and nowhere else.
+// ONLY ONE TIER MOVED, AND IT MOVED DOWN. eth_updown's edge decayed from 6.6c to 4.3c per contract,
+// which is BELOW the 5c STRONG bar, and its last 40 settled trades are NEGATIVE (-0.047 c/ct). It was
+// being sized at 0.75 on a measurement that no longer exists, so it now earns 0.60 - roughly one
+// contract less per order at current prices. That is the whole change; no lane was promoted.
+//
+// DELIBERATELY NOT CHANGED. btc_1h_updown is still PROVEN (t=3.36 over 125 trades) even though its
+// recent-40 has softened to +0.091 t=1.40. Cutting it would be overfitting a still-positive,
+// still-significant record, and this book's history is a graveyard of gates added on small samples.
+// The three bottom lanes stay at evidence size; none of them is negative enough (|t| < 1) to claim a
+// proven loss, and one contract is what buys the evidence that would settle it either way.
+//
+// all_no_markets and hyperliquid_1h_updown are now LISTED explicitly rather than falling through to
+// the unknown-lane default. Both land on 0.35 either way, but an explicit row is auditable and stops
+// a future reader mistaking silence for approval.
 const LANE_NET = Object.freeze({
-  btc_1h_updown: Object.freeze({ n: 112, net_cpt: 0.138, t: 3.03 }),
-  eth_updown: Object.freeze({ n: 118, net_cpt: 0.066, t: 1.52 }),
-  xrp_1h_updown: Object.freeze({ n: 23, net_cpt: 0.020, t: 0.22 }),
-  xrp_updown: Object.freeze({ n: 96, net_cpt: 0.007, t: 0.13 }),
-  btc_updown: Object.freeze({ n: 98, net_cpt: -0.001, t: -0.03 }),
-  certainty: Object.freeze({ n: 2, net_cpt: -0.315, t: -0.76 }),
-  eth_1h_updown: Object.freeze({ n: 52, net_cpt: -0.066, t: -0.97 }),
-  hyperliquid_updown: Object.freeze({ n: 89, net_cpt: -0.042, t: -0.80 }),
+  btc_1h_updown: Object.freeze({ n: 125, net_cpt: 0.130, t: 3.36 }),
+  eth_updown: Object.freeze({ n: 126, net_cpt: 0.043, t: 1.37 }),
+  xrp_1h_updown: Object.freeze({ n: 24, net_cpt: 0.027, t: 0.37 }),
+  all_no_markets: Object.freeze({ n: 16, net_cpt: 0.016, t: 0.12 }),
+  xrp_updown: Object.freeze({ n: 104, net_cpt: 0.009, t: 0.19 }),
+  eth_1h_updown: Object.freeze({ n: 61, net_cpt: -0.027, t: -0.43 }),
+  btc_updown: Object.freeze({ n: 115, net_cpt: -0.029, t: -0.64 }),
+  hyperliquid_updown: Object.freeze({ n: 98, net_cpt: -0.039, t: -0.85 }),
+  certainty: Object.freeze({ n: 3, net_cpt: -0.173, t: -0.62 }),
+  hyperliquid_1h_updown: Object.freeze({ n: 1, net_cpt: 0.320, t: 0 }),
 });
 
 // Thresholds. Three tiers, because "positive" is not one thing: eth_updown (+0.066 c/ct over 118
@@ -120,7 +138,7 @@ function applyWeight(qty, weight) {
 }
 
 module.exports = {
-  VERSION: '2026-12-08.1',
+  VERSION: '2026-12-09.1',
   LANE_NET, PROVEN_NET, PROVEN_T, UNKNOWN_N, STRONG_NET, STRONG_T, POSITIVE_NET, POSITIVE_N,
   W_PROVEN, W_STRONG, W_POSITIVE, W_UNPROVEN,
   laneWeightFor, feeHurdle, clearsFee, applyWeight,
