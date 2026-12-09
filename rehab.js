@@ -351,6 +351,16 @@ function create(deps) {
         release(lane, r, (r.status === 'discharged' ? 'size revoked: cohort EV ' : 're-admitted: cohort EV ')
           + r.cohort_ev + ' over n=' + cohort.length + ' (ward: 1 contract, ordinary gates)', { cohort_n: cohort.length, cohort_ev: r.cohort_ev });
       }
+    }
+    // REVOKE A DISCHARGE ITS OWN RECORD NEVER EARNED (2026-12-09). The own-record discharge added above
+    // only stops NEW discharges from being granted on a lucky cohort - it never took one back. Measured:
+    // btc_updown was discharged on a 28-row cohort of +10.11 c/ct while its OWN settled record since
+    // 2026-12-01 read -0.95 c/ct over 111 trades (t=-0.21), so it kept trading at ordinary gates on a
+    // record that never justified it. A discharge buys SIZE; it must be re-earned. Symmetric rule: a
+    // discharged lane whose own record is clearly negative goes back to the ward - 1 contract, ordinary
+    // gates, still trading (LAW 2026-12-08: no lane is killed), just not funded.
+    if (r.status === 'discharged' && ownEv != null && ownEv <= PROBATION_REFUTE_EV) {
+      release(lane, r, 'discharge revoked: own record EV ' + ownEv + ' is negative (ward: 1 contract)', { own_ev: ownEv });
     } else if (alreadyWard && cohort.length >= MIN_PROBATION_N && ev >= PROBATION_GRADUATE_EV) {
       r.status = 'graduated'; r.graduated_at = new Date().toISOString();
       log('rehab_graduated', { lane, gen: r.gen, cohort_n: cohort.length, cohort_ev: r.cohort_ev });
