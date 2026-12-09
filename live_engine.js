@@ -679,6 +679,32 @@ function pendingExposure() {
     rec.cost_booked = costTotal;
     rec.fees_booked = feesDollars || 0;
     let pos = s.live.positions.find((p) => p.order_id === rec.order_id);
+    // ONE POSITION PER MARKET, NOT PER ORDER (2026-12-09). THIS IS THE DOUBLE-CLOSE.
+    // reconcilePositions() adopts any exchange position the engine does not already track, and it runs
+    // on a 60s timer. When it fired BETWEEN the fill landing at Kalshi and this function creating the
+    // position, it adopted one row (fair_at_entry:null) and then this code created a SECOND row keyed
+    // by order_id. Both settled, so the LEDGER booked the same economic position twice - measured on
+    // the live book as identical qty/price/exit/pnl pairs 20-120s apart, with the adopted copy always
+    // carrying fair=null, and the tape printing the same LANE CLOSE twice. Only one order existed for
+    // each of those tickers, which is what proves it was one position booked twice, not two trades.
+    // An existing position for the same market+side IS this position: merge into it.
+    if (!pos) {
+      const sameMarket = s.live.positions.find(
+        (p) => String(p.market_id) === String(rec.ticker) && String(p.side).toUpperCase() === String(rec.side).toUpperCase(),
+      );
+      if (sameMarket) {
+        pos = sameMarket;
+        pos.order_id = pos.order_id || rec.order_id;
+        // The adopted row has no model inputs; give it the ones from the order that actually filled.
+        if (pos.fair_at_entry == null && rec.meta && rec.meta.fair != null) pos.fair_at_entry = Number(Number(rec.meta.fair).toFixed(4));
+        if (pos.edge_at_entry == null && rec.meta && rec.meta.edge != null) pos.edge_at_entry = Number(Number(rec.meta.edge).toFixed(4));
+        if (pos.bid_at_entry == null && rec.meta) pos.bid_at_entry = rec.meta.bid_at_entry;
+        if (pos.ask_at_entry == null && rec.meta) pos.ask_at_entry = rec.meta.ask_at_entry;
+        if (pos.close_time == null && rec.meta) pos.close_time = rec.meta.close_time;
+        if (pos.source === 'adopted') pos.source = 'live';
+        log('position_merged', { ticker: rec.ticker, lane: rec.lane, order_id: rec.order_id, note: 'adopted row matched a real order - merged instead of double-booked' });
+      }
+    }
     if (!pos) {
       const entry = costTotal / totalFilled;
       // ENTRY AUDIT: a real fill cost of $0.47/contract appeared on an order
@@ -729,6 +755,21 @@ function pendingExposure() {
       log('live_fill', { lane: rec.lane, ticker: rec.ticker, side: rec.side, qty: deltaQty, entry: pos.entry_price, order_id: rec.order_id });
       broadcast('strategy', rec.lane + ' filled ' + rec.side + ' ' + rec.ticker + ' ' + deltaQty + '@' + pos.entry_price);
       Promise.resolve(persistPosition(pos)).catch(() => {});
+    }
+    if (pos && pos.source === 'adopted') {
+      // THE ADOPTED ROW ALREADY CARRIES THE EXCHANGE'S OWN QUANTITY, so adding deltaQty again would
+      // double the position. Adopt the order's identity and the model inputs, but leave qty/cost alone
+      // - they are already the truth, and the cash for them was spent by the exchange, not booked here.
+      pos.order_id = pos.order_id || rec.order_id;
+      if (pos.fair_at_entry == null && rec.meta && rec.meta.fair != null) pos.fair_at_entry = Number(Number(rec.meta.fair).toFixed(4));
+      if (pos.edge_at_entry == null && rec.meta && rec.meta.edge != null) pos.edge_at_entry = Number(Number(rec.meta.edge).toFixed(4));
+      if (pos.bid_at_entry == null && rec.meta) pos.bid_at_entry = rec.meta.bid_at_entry;
+      if (pos.ask_at_entry == null && rec.meta) pos.ask_at_entry = rec.meta.ask_at_entry;
+      if (pos.close_time == null && rec.meta) pos.close_time = rec.meta.close_time;
+      pos.source = 'live';
+      log('position_reconciled', { ticker: rec.ticker, lane: rec.lane, order_id: rec.order_id, qty: pos.qty, note: 'fill matched the adopted row: quantity already the exchange truth, not added again' });
+      save();
+      return;
     }
     pos.qty = Number((pos.qty + deltaQty).toFixed(2));
     pos.cost = Number((pos.cost + deltaCost).toFixed(4));

@@ -2013,10 +2013,22 @@ async function reconcilePositions() {
     const v = await getLivePortfolio();
     const px = (v && v.positions) || [];
     if (!px.length) return 0;
+    // DO NOT ADOPT WHAT AN IN-FLIGHT ENTRY IS ABOUT TO CREATE (2026-12-09). The adopt path and the
+    // fill path raced: this ran between Kalshi filling an order and syncEntry() creating the position,
+    // adopted a row for it, and then syncEntry made a second one - one order, two positions, two
+    // settlements, the same P&L booked twice (the adopted copy always missing fair_at_entry). Any
+    // market with an entry order still open is skipped here and left to the fill path; the next pass
+    // picks up anything genuinely untracked.
+    const inFlight = new Set(
+      ((state.live && state.live.orders) || [])
+        .filter((o) => o && o.kind === 'entry' && (o.status === 'resting' || o.status === 'pending' || o.status === 'cancelling'))
+        .map((o) => String(o.ticker || o.market_id || '')),
+    );
     const have = new Set((state.live.positions || []).map(p => String(p.market_id) + '|' + String(p.side).toUpperCase()));
     for (const x of px) {
       const key = String(x.market_id) + '|' + String(x.side).toUpperCase();
       if (have.has(key)) continue;
+      if (inFlight.has(String(x.market_id))) continue;
       const series = String(x.market_id).split('-')[0];
       const laneName = SERIES_LANE[series] || null;
       const lane = laneName ? LANE_BY_NAME.get(laneName) : null;
