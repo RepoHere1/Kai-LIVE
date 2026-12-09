@@ -48,13 +48,17 @@ function sizeFor(lane, cash, clipBase) {
   return { budget, raw, final: S.applyWeight(raw, S.laneWeightFor(lane)), posPct, orderPctCap };
 }
 
-// ---- 1) the winner gets real size, and it is bounded ------------------------------------------
+// ---- 1) btc_1h_updown is at EVIDENCE SIZE (2026-12-09 recency cut) -----------------------------
+// It was the largest position in the book (cap 0.08) while its own record decayed monotonically:
+// first half +$14.35 at 66.3% win, second half -$10.88 at 50.0%, newest third -$12.89 at 44.8%,
+// last 40 -$9.67 at 37.5%, last 20 -$3.27 at 35.0%. Today alone it cost -$9.65 on 20 trades at 25%
+// win - 95% of the day's loss. NO LANE KILLING applies: it still trades, at one contract, and the cap
+// goes back up the moment its own recent record turns positive again.
 const btc = sizeFor('btc_1h_updown', CASH, CLIP_BASE);
-assert.ok(btc.final >= 4,
-  'btc_1h_updown (19.2% Kelly, t=2.40) must size to at least 4 contracts, got ' + btc.final);
-assert.ok(btc.final <= 8,
-  'and must stay bounded - got ' + btc.final + ' contracts = ' +
-  (100 * btc.final * AVG_PX.btc_1h_updown / CASH).toFixed(1) + '% of the book on one order');
+assert.strictEqual(btc.final, 1,
+  'btc_1h_updown is in measured decay and must trade at ONE contract (evidence size), got ' + btc.final);
+assert.strictEqual(btc.posPct, 0.03,
+  'and it must be capped by the evidence-size 0.03, not the old 0.08, got ' + btc.posPct);
 
 // ---- 2) the final size must land at or under HALF KELLY for that lane ------------------------
 const btcPct = (btc.final * AVG_PX.btc_1h_updown) / CASH;
@@ -87,15 +91,13 @@ assert.strictEqual(fallback.posPct, Number(rt.pos_cap_pct),
 
 // ---- 6) the sizing must not blow up when the clip ratchets to its 1.5 max ---------------------
 const btcHot = sizeFor('btc_1h_updown', CASH, 1.5);
-assert.ok(btcHot.final <= btc.final + 2,
-  'a clip ratchet must not explode the size: ' + btc.final + ' -> ' + btcHot.final);
-assert.ok(btcHot.final * AVG_PX.btc_1h_updown / CASH <= 0.12,
-  'even at clip max the order must stay under 12% of the book');
+assert.strictEqual(btcHot.final, 1,
+  'a clip ratchet must not raise a lane above its evidence-size cap: ' + btc.final + ' -> ' + btcHot.final);
 
 // ---- 7) a shrinking bankroll must shrink the bet (percentage sizing, not a dollar constant) ---
 const poor = sizeFor('btc_1h_updown', 20, CLIP_BASE);
-assert.ok(poor.final < btc.final,
-  'at $20 the size must be smaller than at $41 (' + poor.final + ' vs ' + btc.final + ')');
+assert.ok(poor.final <= btc.final,
+  'at $20 the size must not exceed the size at $41 (' + poor.final + ' vs ' + btc.final + ')');
 
 // ---- 8) the backstops that bound all of this are still configured ----------------------------
 assert.ok(rt.round_risk_pct <= 0.25, 'round_risk_pct must stay a real bound, got ' + rt.round_risk_pct);
