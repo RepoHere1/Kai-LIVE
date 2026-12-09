@@ -612,7 +612,6 @@ async function raw(acctName, method, route, opts) {
     throw e;
   }
   for (let attempt = 0; attempt < (opts.singleAttempt ? 1 : 4); attempt++) {
-    const ts = Math.floor(Date.now() / 1000).toString();
     // 2026-11-04: Kalshi market data (/markets, /series, /events...) is PUBLIC -
     // unsigned GETs return 200 (verified live: 311-597ms). Signing these GETs
     // with the LIVE key married every quote to that key's 429 penalty: the
@@ -621,17 +620,6 @@ async function raw(acctName, method, route, opts) {
     // 90s tick budget (frozen since 2026-11-03 09:33). Public reads carry no key
     // throttle; /portfolio/* (balance, orders) stays signed.
     const isPublicRead = method === 'GET' && /^(\/markets|\/series|\/events|\/calendar|\/exchange|\/tags)/.test(route);
-    const headers = isPublicRead ? {
-      'Accept': 'application/json',
-    } : {
-      'KALSHI-ACCESS-KEY': use.keyId,
-      'KALSHI-ACCESS-SIGNATURE': sign(use, method, pathNoQuery, ts, 'pss'),
-      'KALSHI-ACCESS-TIMESTAMP': ts,
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-    };
-    const init = { method, headers };
-    if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
     // PAY FOR THE REQUEST BEFORE SENDING IT (2026-12-05). Before this line, this book had NO
     // read pacer: eight lanes plus the section polls could emit a clump of 50-token /markets
     // reads in the same second, Kalshi's per-IP budget answered with 429s (measured at six
@@ -644,6 +632,28 @@ async function raw(acctName, method, route, opts) {
       lastErr = paceErr;
       throw paceErr;   // fail fast; the market cache serves the last good value
     }
+    // SIGN AT SEND TIME, NOT AT QUEUE TIME (2026-12-09). THE ORDERS WERE BEING THROWN AWAY BY THIS.
+    // The timestamp and signature used to be built BEFORE the pacer released the request, so any
+    // queueing delay aged the signature past Kalshi's window and the exchange answered
+    //   HTTP 401 POST /portfolio/events/orders :: {"error":{"code":"header_timestamp_expired"}}
+    // Measured live on this book: eth_updown computed a valid 3-contract order at 0.44 twice
+    // (05:03:34Z, 05:06:03Z) and both were REJECTED for an expired header while the pacer held a
+    // queue of 9 - the size was right, the price was right, and the order never reached the book.
+    // The pacer's whole purpose is to make a request WAIT, so anything time-sensitive has to be
+    // computed after the wait. Timestamp, signature and body are now built immediately before fetch,
+    // and rebuilt on every retry for the same reason.
+    const ts = Math.floor(Date.now() / 1000).toString();
+    const headers = isPublicRead ? {
+      'Accept': 'application/json',
+    } : {
+      'KALSHI-ACCESS-KEY': use.keyId,
+      'KALSHI-ACCESS-SIGNATURE': sign(use, method, pathNoQuery, ts, 'pss'),
+      'KALSHI-ACCESS-TIMESTAMP': ts,
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+    };
+    const init = { method, headers };
+    if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
     let r;
     try {
       // TIMEOUT GUARD: a stalled TCP connection used to hang this promise

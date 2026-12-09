@@ -1676,6 +1676,14 @@ async function marketsForSeries(series, limit) {
   // ONE fetch per series at a time; concurrent callers await the same promise (see marketInflight).
   if (marketInflight.has(series)) return marketInflight.get(series);
   const inflight = (async () => {
+    // DEPTH IS WHAT MAKES THE LADDER VISIBLE - AND IT IS ALREADY ENOUGH (verified 2026-12-09).
+    // /markets sorts by ticker, so the LATEST expiration comes back first and a SMALL limit truncates
+    // to that far expiration alone: measured on KXBTCD with 200 open rungs, limit=8 and limit=40 both
+    // returned 40/8 rungs of 26DEC0917 with the soonest tau 60,936s (17 hours). The LANE lanes declare
+    // deep:300, so the engine is NOT truncated and does see the near-term rungs - a windowed query
+    // (max_close_ts) was tried and REVERTED, because it would exclude the 17:00 daily expiration that
+    // the ladder also earns on. The lesson stands for instrumentation only: never judge this ladder
+    // from a shallow probe, because a shallow probe shows the wrong expiration.
     try {
       const r = await kalshi.get('/markets', { query: { limit: fetchLimit, status: 'open', series_ticker: series }, ttlMs: 1500 });
       const ms = ((r.data && r.data.markets) || []).map(quoteFromMarket);
@@ -1789,19 +1797,31 @@ async function activeQuote(lane) {
     // AUDITABLE MODEL (2026-12-09). The settled ledger stores NO strike, spot, sigma or tau, so when
     // the vol estimator was found to be 3x low there was nothing to replay against - the model could
     // not be checked against its own history, which is why the bug survived. Every pick now records
-    // the exact inputs it used (spot, strike, sigma, tau, z, fair) so the next model question is an
-    // arithmetic check, not an act of faith. Log-only; nothing here gates a trade.
+    // the inputs it used (spot, strike, sigma, tau, z, fair). Log-only; nothing here gates a trade.
+    // SAMPLES THE NEAREST EXPIRY, NOT THE FIRST TWO (2026-12-09): /markets returns the LATEST
+    // expiration first, so slice(0,2) was reporting a 17-hour rung with fair 0 and making the lane look
+    // dead when it was not. The diagnostic now names the soonest-closing candidates - the ones the
+    // picker actually ranks - plus how many survived the fair band.
     try {
-      const probe = marketsWithFair.filter(m => m.strike != null).slice(0, 2).map(m => {
-        const tau = Math.max(0, (new Date(m.close_time).getTime() - Date.now()) / 1000);
-        const sig = perSecondVol(lane.spot, 900) || 0.0001;
-        return {
-          t: m.ticker, strike: m.strike, spot: (s && Number.isFinite(s.price)) ? s.price : null,
-          sigma_per_sec: Number(sig.toExponential(3)), tau_s: Math.round(tau), fair: Number(Number(m.fair).toFixed(4)),
-          z: (m.strike && s && Number.isFinite(s.price) && tau > 0) ? Number((Math.log(s.price / m.strike) / (sig * Math.sqrt(tau))).toFixed(3)) : null,
-        };
+      const sig = perSecondVol(lane.spot, 900) || 0.0001;
+      const quick = marketsWithFair
+        .filter(m => m.close_time)
+        .sort((a, b) => new Date(a.close_time) - new Date(b.close_time))
+        .slice(0, 3)
+        .map(m => {
+          const tau = Math.max(0, (new Date(m.close_time).getTime() - Date.now()) / 1000);
+          return {
+            t: m.ticker, strike: m.strike, spot: (s && Number.isFinite(s.price)) ? s.price : null,
+            sigma_per_sec: Number(sig.toExponential(3)), tau_s: Math.round(tau),
+            fair: Number(Number(m.fair).toFixed(4)),
+            z: (m.strike && s && Number.isFinite(s.price) && tau > 0) ? Number((Math.log(s.price / m.strike) / (sig * Math.sqrt(tau))).toFixed(3)) : null,
+            notional: m.close_time ? String(m.ticker).split('-')[1] : null,
+          };
+        });
+      log('pick_model', {
+        lane: lane.name, series, total: (res.markets || []).length, usable: usable.length,
+        nearest: quick,
       });
-      log('pick_model', { lane: lane.name, series, inputs: probe });
     } catch (e) { }
     // Filter to markets with reasonable fair value
     const fairMarkets = marketsWithFair.filter(m => m.fair >= 0.05 && m.fair <= 0.95 && m.close_time && (new Date(m.close_time).getTime() - Date.now()) >= 60000);
