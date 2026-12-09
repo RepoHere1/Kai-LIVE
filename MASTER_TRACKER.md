@@ -33,11 +33,26 @@ sends, not when Kalshi accepts.
 - A UTF-8 BOM that a PowerShell `Set-Content -Encoding utf8` had added was stripped (it corrupts the
   first key name at parse time).
 
-**WHAT ONLY THE OPERATOR CAN DO — and it is the whole fix:** create a fresh API key at Kalshi (or
-promote one of the live spares, `KEY3/4/5`, which are all still authenticating), set it as BOTH the
-trading key and the read key, and **prove it with a live signed balance read BEFORE restarting**.
-A restart on the current credentials leaves the book unable to trade. `kalshi.js` now guards against
-rotating onto a hollow PEM (`isUsablePem`), but that is not a substitute for a live proof.
+**RESOLVED — the dead key was only half of it. THE BOOK COULD NOT PLACE AN ORDER AT ALL, and two code
+bugs were why.** The tape was quiet because this book never traded, while `balanceDirect()` kept
+reading cash, so nothing looked wrong.
+
+- **BUG 1 — the key slot rotated the WRONG ACCOUNT OBJECT.** `accounts.dry` and `accounts.live` are
+  both initialised from the same env value, but the slot rotation replaced **only `accounts.live`**.
+  `get()` calls `raw('dry', ...)`, and `readAcctFor()` returns `null` for any `acctName !== 'live'` —
+  so every general signed call resolved to `accounts.dry`, still holding the old key. **Measured in
+  ONE process with one key and one pem:** `balanceDirect()` (hardcodes `accounts.live`) → HTTP 200,
+  `get('/portfolio/balance')` → HTTP 401. The slot is now applied to both.
+- **BUG 2 — the spare-key builder accepted a bodyless PEM.** Same hollow-PEM flaw as `keyFromSlot`:
+  `if (!pem)` is true for the bare 27-char header `-----BEGIN PRIVATE KEY-----`, so the
+  `_PRIVATE_KEY_PATH` file was never read and every spare was registered with a pem that cannot sign.
+  Now uses `isUsablePem()`.
+
+**The fix that restored trading:** the operator's survivors are exactly the keys we hold pems for —
+`KEY3 2869328b`, `KEY4 64696ff2`, `KEY5 0f925f65`, `New2 51bcf00e` (dry) and `5dd1a149` (demo). With
+`KALSHI_LIVE_KEY_SLOT=3` and both code bugs fixed, read-only GETs return:
+`balanceDirect() → OK balance 4249` and `get('/portfolio/balance') → OK balance=4249`. Both signed
+paths authenticate. **The operator deliberately deleted `dc817127` after it was found dead.**
 
 ---
 
