@@ -3967,6 +3967,50 @@ async function handle(req, res) {
     broadcast('config', JSON.stringify(b));
     return json(res, { ok: true, updated, runtime: state.runtime });
   }
+  // PERSIST A DASHBOARD EDIT INTO config.json (2026-12-09). THE CONFIG PANEL WAS HALF A TOOL.
+  // POST /api/config above applies an edit to the RUNNING process, but config.json is merged OVER
+  // state.json at every boot - so any of the 58 pinned keys reverts on the next restart. Measured
+  // live: 77 runtime keys, 58 pinned, 19 live-only. The pinned set is exactly the ones that matter
+  // (pos_cap_pct, max_order_pct_of_cash, cluster_cap, min_fair_entry, min_edge, order_pct_of_equity),
+  // so the panel showed a change that looked saved and quietly undid itself later. This endpoint
+  // writes the value where it will actually survive, and it demands an explicit confirm because
+  // config.json is the canonical policy file - a typo here changes the law, not just a tick.
+  // Body: { confirm: "PERSIST", runtime: { key: value, ... } }
+  if (p === '/api/config/persist' && method === 'POST') {
+    const b = await readBody(req);
+    if (b.confirm !== 'PERSIST') {
+      return json(res, { error: 'refused: body must include confirm:"PERSIST" (this rewrites config.json, the canonical policy file)' }, 400);
+    }
+    const incoming = (b && b.runtime) || null;
+    if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
+      return json(res, { error: 'runtime must be an object of key:value to persist' }, 400);
+    }
+    let cfg;
+    try { cfg = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')); }
+    catch (e) { return json(res, { error: 'config.json unreadable, refusing to write: ' + String(e.message || e) }, 500); }
+    if (!cfg.runtime || typeof cfg.runtime !== 'object') cfg.runtime = {};
+    const written = [], rejected = [];
+    for (const k of Object.keys(incoming)) {
+      // Only keys the live state already knows may be persisted - this endpoint edits policy values,
+      // it does not let an arbitrary key be invented into the law file.
+      if (!(k in state.runtime)) { rejected.push(k); continue; }
+      cfg.runtime[k] = incoming[k];
+      state.runtime[k] = incoming[k];   // and apply it now, so the two cannot disagree
+      written.push(k);
+    }
+    try {
+      fs.writeFileSync(CONFIG_FILE, JSON.stringify(cfg, null, 2) + '\n');
+      JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));   // prove it still parses before claiming success
+    } catch (e) {
+      return json(res, { error: 'write failed, config.json untouched: ' + String(e.message || e) }, 500);
+    }
+    save();
+    log('control', { action: 'config_persist', written, rejected, via: 'operator api' });
+    return json(res, {
+      ok: true, written, rejected, file: 'config.json',
+      note: 'persisted to config.json and applied live - these now survive a restart',
+    });
+  }
    if (p === '/api/series') return json(res, seriesPayload());
 
   if (p === '/api/config') return json(res, { ok: true, runtime: state.runtime });

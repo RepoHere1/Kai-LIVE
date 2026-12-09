@@ -593,8 +593,9 @@ body{color:#e9e9e9}div,span,td,th,li,p,label,h1,h2,h3,.v,.k,.s,.num,.mono,.badge
     </div>
     <div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap">
       <button onclick="saveCfg()">Save changes</button>
+      <button onclick="persistCfg()" title="Write changed values into config.json so they survive a restart">Persist to config.json</button>
       <button onclick="loadCfg(true)">Reload</button>
-      <span class="mono" style="font-size:11px;color:var(--faint)" id="cfgNote">applies immediately &middot; PINNED keys are re-set from config.json at the next restart</span>
+      <span class="mono" style="font-size:11px;color:var(--faint)" id="cfgNote">applies immediately &middot; PINNED keys are re-set from config.json at the next restart &mdash; use Persist to make an edit stick</span>
     </div>
   </div>
 </div>
@@ -2386,14 +2387,59 @@ async function saveCfg() {
     if (pinnedHit.length) {
       alert('Saved and live now:\n  ' + pinnedHit.join(', ') +
         '\n\nBUT these are pinned in config.json, which is re-applied at every restart,' +
-        ' so they will revert to the file value.\n\nTo make them permanent, the values' +
-        ' have to be committed to git - tell Cline what you settled on and it will pin' +
-        ' and commit them.');
+        ' so they will revert to the file value.\n\nClick "Persist to config.json" to write' +
+        ' these into the file so they survive a restart.');
     }
     CFG_SNAP = null;
     await loadCfg();
   } catch (e) {
     if (st) st.textContent = 'save failed: ' + String(e.message || e).slice(0, 60);
+  }
+}
+
+// PERSIST (2026-12-09). "Save changes" above writes to the RUNNING process; config.json is merged
+// over state.json at every boot, so a pinned key saved there is live now and gone after a restart.
+// This writes the changed values into config.json itself, where they survive - and it tells you
+// exactly how many keys it wrote, so an edit that "looked saved" cannot quietly undo itself again.
+async function persistCfg() {
+  if (!CFG_SNAP) return;
+  const patch = {}, bad = [];
+  for (const k of Object.keys(CFG_SNAP)) {
+    const el = $('cfg-' + k);
+    if (!el) continue;
+    const cur = CFG_SNAP[k];
+    let val;
+    if (typeof cur === 'boolean') val = !!el.checked;
+    else if (typeof cur === 'number') val = Number(el.value);
+    else if (cur === null) {
+      const t = String(el.value).trim();
+      if (t === '' || t === 'null') val = null;
+      else { const n = Number(t); val = (t !== '' && isFinite(n)) ? n : t; }
+    }
+    else if (typeof cur === 'string') val = el.value;
+    else { try { val = JSON.parse(el.value); } catch (e) { bad.push(k); continue; } }
+    if (JSON.stringify(val) !== JSON.stringify(cur)) patch[k] = val;
+  }
+  const st = $('cfgStatus');
+  if (bad.length) { if (st) st.textContent = 'invalid JSON: ' + bad.join(', '); return; }
+  const n = Object.keys(patch).length;
+  if (!n) { if (st) st.textContent = 'no changes to persist'; return; }
+  const list = Object.keys(patch).join(', ');
+  if (!confirm('Write these ' + n + ' value(s) into config.json?\n\n  ' + list +
+    '\n\nconfig.json is the canonical policy file and is re-applied at every restart.')) return;
+  try {
+    const r = await fetch('/api/config/persist', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirm: 'PERSIST', runtime: patch }),
+    });
+    const j = await r.json();
+    if (!j || !j.ok) { if (st) st.textContent = 'persist failed: ' + ((j && j.error) || 'unknown').slice(0, 70); return; }
+    if (st) st.textContent = 'persisted ' + j.written.length + ' to config.json \u00b7 survives restart';
+    if (j.rejected && j.rejected.length) alert('These keys are not in state.runtime and were NOT written:\n  ' + j.rejected.join(', '));
+    CFG_SNAP = null;
+    await loadCfg();
+  } catch (e) {
+    if (st) st.textContent = 'persist failed: ' + String(e.message || e).slice(0, 60);
   }
 }
 
