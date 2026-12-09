@@ -8,7 +8,7 @@
     "stop_loss": null,
     "max_exposure_pct": 0.99,
     "max_position_pct": 0.95,
-    "pos_cap_pct": 0.06,
+    "pos_cap_pct": 0.03,
     "order_pct_of_equity": 0.05,
     "min_fair_entry": 0.5,
     "max_order_pct_of_cash": 0.06,
@@ -145,7 +145,7 @@
     "all_no_live": true,
     "cash_trust_stale_min": 30,
     "learn_enabled": true,
-    "_pos_cap_pct_comment": "POSITION CAP 3% -> 6% (2026-12-09). At 3% of .28 this cap was .15 and it ALONE decided every order: budget = min(clip, usable, posCap, hardCap, orderPctCap) = .15, which is 2 contracts at 0.51 and 1 contract above 0.55. That is why 648 of 664 settled trades since 2026-12-01 are EXACTLY one contract and the percentage sizing never reached the market. At 6% the proven lane reaches the existing composite ceiling (max_order_pct_of_cash 6% = .30 = 4 contracts at 0.51) and stops there. Selection is untouched: size_law still multiplies unproven lanes by 0.35 so they stay at one contract. NOTE this key lives HERE, not only in state.json - config.json is merged OVER state.json at every boot, so a state.json edit alone is silently reverted on restart (that is exactly what happened the first time).",
+    "_pos_cap_pct_comment": "KELLY SIZING (2026-12-09). This book has a REAL but THIN edge: 55.2% realized win rate against a 53.0% breakeven (0.05c/ct actual fee - maker fills), i.e. +2.2pp. Kelly for a binary bet is f*=(Q-P)/(1-P) = (0.5522-0.5301)/0.4699 = 4.7% of bankroll. At 6% the book was betting 1.27x Kelly, which REDUCES long-run growth and, past 2x, guarantees ruin - that is the mechanism behind running low on cash despite a positive edge. Now 3% = 0.64x Kelly, close to the 0.5x standard for an ESTIMATED edge. At 35 cash that is .05 = 1-2 contracts. A 6-loss streak now costs 9% of the book instead of 27% at 3 contracts. This is deliberately LESS size for MORE survival: with a thin edge, compounding needs the account to live long enough to compound. Raise it only as the measured edge grows - if realized WR climbs to 57%+, Kelly allows 7% and this can follow.",
     "_cluster_cap_comment": "2 -> 3 (2026-12-09) on the book own ladder evidence. btc_1h_updown NO 0.40-0.60 grouped by close-hour window: windows that took >=2 rungs n=114 66.7% win +15.38 c/ct +.04; >=3 rungs n=96 64.6% +13.45 +.33; >=4 rungs n=54 61.1% +8.63 +.66. The THIRD rung still pays at +13.45 c/ct - the cap at 2 was leaving it on the table - while the fourth degrades, so 3 is the measured edge of the ladder. This is still the correlation knob: rungs on one window settle together. It stays bounded by max_event_exposure_pct 0.15 (.74 on ) and the 6% composite ceiling, which is what actually stops the size now. Set back to 2 to restore the old law exactly."
   },
   "trading_hours": {
