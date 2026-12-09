@@ -98,6 +98,26 @@ function create(deps) {
     }
     if (!r.failed_dnas) r.failed_dnas = [];
     if (r.gen == null) r.gen = 0;
+    // SELF-HEAL A NULL DNA (2026-12-09). A record can be on probation with no DNA - written by an
+    // older build whose halt cleared the DNA, or resurrected before WARD_DNA existed. verdictOf() then
+    // published min_edge/price bounds of `undefined`, and live_engine refused EVERY entry with
+    // "rehab DNA: ... outside edge>=undefined price[undefined,undefined]". Measured live on
+    // eth_1h_updown and xrp_1h_updown: two lanes silently frozen by a missing field, not by evidence.
+    // A ward lane always carries a DNA, and the ward DNA is permissive, so healing can only free a
+    // lane onto its ordinary gates - never tighten it.
+    const wardish = r.status === 'probation' || r.status === 'graduated' || r.status === 'discharged';
+    if (wardish && !r.dna) {
+      r.dna = WARD_DNA;
+      log('rehab_dna_healed', { lane, status: r.status, note: 'missing DNA replaced with the permissive ward DNA - ordinary gates apply' });
+    }
+    // A DISCHARGED lane is finished with the ward, so it must not still be wearing the treatment DNA.
+    // A retrofit window like 'edge >= 0.2' is a CURE, not a life sentence: measured live, btc_1h_updown
+    // was refused at edge 0.182 / price 0.51 by its own old DNA while running +15 c/ct. Discharge means
+    // ordinary gates at full size (the measured price law still applies, size_law still sizes it).
+    if (r.status === 'discharged' && dnaKey(r.dna) !== dnaKey(WARD_DNA)) {
+      r.dna = WARD_DNA;
+      log('rehab_dna_released', { lane, note: 'discharged lane released from its treatment DNA onto ordinary gates' });
+    }
     return r;
   }
 
@@ -277,6 +297,7 @@ function create(deps) {
     // clamped to one contract by the ward that was meant to protect it. The bar here is the same one
     // size_law uses to call a lane STRONG (n>=20, ev>=4c/ct, t>=1.2), so nothing is let out that the
     // sizing law would not already fund, and a bleeder (negative ev) can never clear it.
+    let ownEv = null;
     try {
       // Judged on the same window as the book's headline stats (win_rate_since), never on the dead
       // pre-December era - that contamination is what produced the fake +0.70c prior once already.
@@ -291,9 +312,16 @@ function create(deps) {
         const varr = n2 > 1 ? Math.max(0, (ss - n2 * mean * mean) / (n2 - 1)) : 0;
         const se = varr > 0 ? Math.sqrt(varr / n2) : 0;
         const t = se > 0 ? mean / se : 0;
+        ownEv = Number(ev.toFixed(4));
         if (ev >= DISCHARGE_EV && t >= OWN_DISCHARGE_T && r.status !== 'discharged') {
           r.status = 'discharged';
           r.discharged_at = new Date().toISOString();
+          // The treatment DNA was the CURE, not a life sentence: a discharged lane trades on its
+          // ordinary gates (the measured price law) at full size, otherwise a narrow retrofit window
+          // like 'edge >= 0.2' keeps refusing the entries the lane now earns - measured live on
+          // btc_1h_updown, whose own DNA was refusing edge 0.182 at price 0.51 while the lane was
+          // running +15 c/ct. Discharge means the ward's work is done.
+          r.dna = WARD_DNA;
           r.discharge_reason = 'own record: n=' + n2 + ' ev=' + Number(ev.toFixed(4)) + ' t=' + Number(t.toFixed(2));
           r.cohort_n = n2; r.cohort_ev = Number(ev.toFixed(4));
           log('rehab_discharged', { lane, gen: r.gen, cohort_n: n2, cohort_ev: r.cohort_ev, t: Number(t.toFixed(2)), reason: 'own record cleared the strong bar - full size restored' });
@@ -328,8 +356,15 @@ function create(deps) {
       log('rehab_graduated', { lane, gen: r.gen, cohort_n: cohort.length, cohort_ev: r.cohort_ev });
     }
     // DISCHARGE: the ward earns full size back on its own measured cohort. "Return them to win big."
-    if (r.status === 'graduated' && cohort.length >= DISCHARGE_N && ev >= DISCHARGE_EV) {
+    // GUARD (2026-12-09): the cohort can be lucky. btc_updown was let out on a 28-row cohort of
+    // +10.11 c/ct while its OWN record was -0.95 c/ct over 111 trades - a bleeder escaping on a
+    // hot sample, which is exactly the trap every earlier gate in this file fell into. A lane must
+    // also be non-negative on its own record to be discharged by cohort.
+    const ownOk = ownEv == null || ownEv >= 0;
+    if (r.status === 'graduated' && cohort.length >= DISCHARGE_N && ev >= DISCHARGE_EV && ownOk) {
       r.status = 'discharged'; r.discharged_at = new Date().toISOString();
+      r.dna = WARD_DNA;   // the cure is over: ordinary gates at full size, not the treatment window
+      r.discharge_reason = 'cohort: n=' + cohort.length + ' ev=' + r.cohort_ev;
       log('rehab_discharged', { lane, gen: r.gen, cohort_n: cohort.length, cohort_ev: r.cohort_ev, reason: 'cohort earned full size' });
     }
     return verdictOf(lane, r);
