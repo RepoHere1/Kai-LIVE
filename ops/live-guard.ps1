@@ -8,7 +8,12 @@
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File live-guard.ps1
 $ErrorActionPreference = 'SilentlyContinue'
 $Log = Join-Path $PSScriptRoot 'live-guard.log'
-$Boot = 'C:\Users\darri\kai-setup\boot-live.ps1'
+# BOOT TARGET (fixed 2026-12-09). This was hardcoded to 'C:\Users\darri\kai-setup\boot-live.ps1' -
+# a path from a DIFFERENT machine (user `darri`, not `Device`). It does not exist on this box, so the
+# guard's Start-Process always failed silently and the guard could never restart the book: after a
+# reboot the server stayed down and nothing brought it back. Now it boots the launcher that lives in
+# THIS repo, so the guard is portable and a reboot is survivable.
+$Boot = Join-Path (Split-Path $PSScriptRoot -Parent) 'start-live.ps1'
 $lastStart = [datetime]::MinValue
 
 # SINGLE INSTANCE (2026-12-07). Two guards (the manual one and the scheduled-task copy) each hold
