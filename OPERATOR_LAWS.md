@@ -173,6 +173,64 @@ before the audit log; `dd_peak` ratchets up only. `drawdown_brake.test.js` asser
 one-contract floor, the garbage-in no-op, and that a 6-loss cluster from $40 ends higher with the
 brake on. `lane_kelly.test.js` asserts the per-lane sizing chain.
 
+## LAW 2026-12-09 — ONE SERVER ONLY, AND THE SURVIVOR IS THE WINNER
+
+The operator's words, which are the whole law: *"make sure the imperial LAW of only one server can
+ever be running at a time hardwired, make the winning server that feeds wins to my phone be the one
+that lives."*
+
+**Why it had to move into `server.js`.** The one-server rule already existed in `ops/live-guard.ps1`
+and `start-live.ps1` — but those only discipline the **launchers**. A bare `node server.js`, a second
+checkout, a scheduled task, or an operator double-click all bypass them completely. Two live engines
+on one account means **two order placers**, two writers on `state.json` and `trading.db`, and
+double-counted P&L. The guarantee has to live in the process that trades.
+
+**The rule, and every branch of it** (`single_instance.js`, acquired before `boot()`):
+
+| state of the incumbent | what the newcomer does |
+|---|---|
+| alive **and answering** | **REFUSES** and exits (code 2) |
+| alive, heartbeat fresh, not answering yet (still booting) | **REFUSES** |
+| **dead** | **TAKES OVER** |
+| alive but **wedged** (heartbeat stale, nothing answering) | **TAKES OVER** |
+| lock file unreadable **but something is serving** | **REFUSES** |
+| lock file unreadable and nothing is serving | **TAKES OVER** |
+
+**The incumbent is never killed by this module.** A newcomer refuses to start; it does not evict.
+That is what makes "the winning server is the one that lives" true *by construction*: whoever is up
+and serving keeps the account, and only a demonstrably dead or wedged process loses it. The port bind
+(`EADDRINUSE`) is the second lock underneath, now explicit rather than an accident of the top-level
+`uncaughtException` handler.
+
+**Proven, not assumed.** A second `node server.js` was started against the live book and refused:
+
+```
+[single-instance] REFUSED: pid 5312 is already SERVING the book. ONE SERVER ONLY - this process exits.
+```
+
+Only the original pid remained, and the incumbent stayed healthy throughout.
+
+**Escape hatch:** `KAI_FORCE_SINGLE=1` for the operator. `crash.log` records every
+`SINGLE_INSTANCE_ACQUIRED` / `SINGLE_INSTANCE_REFUSED` with the pid.
+
+**A bug this found on the way, which matters more than the law.** Testing the guard exposed that a
+duplicate boot **rotates the Kalshi signing key**, and that `KALSHI_LIVE_KEY_SLOT=4` in `master.env`
+pointed at `KALSHI_KEY4_ID`, which returns **HTTP 401 `authentication_error` on every signed call** —
+including `/portfolio/balance`. This book is **fail-closed on cash**, so the next restart would have
+silently stopped trading entirely. It was found only because the limit is now enforced *before*
+`boot()`. Two fixes:
+
+1. `master.env` reverted to the working key (`KALSHI_API_KEY_ID = dc817127…`), backed up first.
+2. `kalshi.js` → `isUsablePem()`: `keyFromSlot()` only tested `if (!pem)`, and master.env carried
+   `KALSHI_KEY3/4/5_PRIVATE_KEY` as **exactly 27 characters** — the bare header
+   `-----BEGIN PRIVATE KEY-----` with no body, which is truthy and therefore passed. It now requires a
+   real key body, so a placeholder can never rotate the money book onto an unusable key. The existing
+   comment already claimed "a typo must not leave the money book unable to sign at all"; this is the
+   check that makes that claim true.
+
+**Runtime enforcement:** `single_instance.js` + `single_instance.test.js` (11 assertions covering
+every branch above, including "a stale release must never delete the current owner's lock").
+
 ## Pre-existing standing laws (unchanged)
 
 - **Operator button law (2026-10-27):** lane button push is immediate,

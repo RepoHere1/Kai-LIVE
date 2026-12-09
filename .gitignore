@@ -4,6 +4,8 @@ node_modules/
 *.err
 *.pid
 state.json
+server.lock
+server.lock.*
 .DS_Store
 state.backup.json
 state.json.tmp

@@ -140,15 +140,36 @@ const DEMO_BASE = 'https://demo-api.kalshi.co/trade-api/v2';
 // a single order. Rather than rewrite the credential file, the live key is selected by env:
 // KALSHI_LIVE_KEY_SLOT=4 signs with KALSHI_KEY4_ID (Ed25519). Unset/1 = the old behaviour, so deleting
 // one line in master.env reverts it. Each spare was verified live first with a signed balance read.
+// A PEM WITHOUT A BODY IS NOT A KEY (2026-12-09). Found live: master.env carried
+// KALSHI_KEY3/4/5_PRIVATE_KEY as EXACTLY 27 characters - the bare header
+// "-----BEGIN PRIVATE KEY-----" and nothing else. The guard below only tested `!pem`, and a bodyless
+// header is truthy, so KALSHI_LIVE_KEY_SLOT=4 was accepted and ROTATED THE TRADING KEY TO GARBAGE.
+// Every signed call then returned HTTP 401 authentication_error - including /portfolio/balance - and
+// because the book is FAIL-CLOSED ON CASH, the next restart would have silently stopped trading
+// entirely. The existing comment says "a typo must not leave the money book unable to sign at all";
+// this is the check that makes that true. The body must be big enough to be a real DER key.
+function isUsablePem(pem) {
+  const p = String(pem || '');
+  if (!/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(p)) return false;
+  const body = p
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----/g, '')
+    .replace(/-----END [A-Z ]*PRIVATE KEY-----/g, '')
+    .replace(/\s+/g, '');
+  return body.length >= 40;      // Ed25519 DER is ~48 bytes -> base64 is far longer than this
+}
+
 function keyFromSlot(slot, fallback, label) {
   const s = parseInt(slot, 10);
   if (!Number.isInteger(s) || s < 2 || s > 5) return fallback;
   const id = (ENV['KALSHI_KEY' + s + '_ID'] || '').trim();
   let pem = (ENV['KALSHI_KEY' + s + '_PRIVATE_KEY'] || '').trim();
-  if (!pem && ENV['KALSHI_KEY' + s + '_PRIVATE_KEY_PATH']) pem = readPemFile(ENV['KALSHI_KEY' + s + '_PRIVATE_KEY_PATH'], masterDir);
-  if (!id || !pem) {
+  // A placeholder body must NOT win over a real file - prefer the path when the inline PEM is hollow.
+  if (!isUsablePem(pem) && ENV['KALSHI_KEY' + s + '_PRIVATE_KEY_PATH']) {
+    pem = readPemFile(ENV['KALSHI_KEY' + s + '_PRIVATE_KEY_PATH'], masterDir);
+  }
+  if (!id || !isUsablePem(pem)) {
     // Fail-SAFE: a typo must not leave the money book unable to sign at all.
-    console.error('[kalshi] KALSHI_LIVE_KEY_SLOT=' + s + ' but KEY' + s + ' is incomplete -> using the original live key');
+    console.error('[kalshi] KALSHI_LIVE_KEY_SLOT=' + s + ' but KEY' + s + ' is incomplete or unusable -> using the original live key');
     return fallback;
   }
   return Object.assign({}, fallback, { keyId: id, pem, name: label, key_slot: s });

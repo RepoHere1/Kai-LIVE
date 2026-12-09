@@ -34,6 +34,7 @@ const sqlite3 = require('sqlite3').verbose();
 const kalshi = require('./kalshi');
 const holdRule = require('./hold_rule');
 const EDGE_LAW = require('./edge_law');   // THE PRICE WALL (2026-12-01, see edge_law.js)
+const SINGLE_INSTANCE = require('./single_instance'); // ONE SERVER ONLY (2026-12-09, see single_instance.js)
 const kilo = require('./kilo');
 const brain = require('./brain_live');
 const perp = require('./perp_feed');
@@ -5947,6 +5948,23 @@ function openPort() {
   server.headersTimeout = 66000;
   server.requestTimeout = 300000;
   BOOTMARK('pre_listen');
+  // PORT IS THE SECOND LOCK (2026-12-09). This handler used to be absent, so an EADDRINUSE only killed
+  // the process via the top-level uncaughtException - correct by accident, and silent about the cause.
+  // ONE SERVER ONLY is now explicit at both layers: the lock file refuses first, and if anything ever
+  // slips past it the port refuses here. Either way the doomed instance EXITS rather than sharing the
+  // account, and says which pid already owns the port.
+  server.on('error', (e) => {
+    if (e && e.code === 'EADDRINUSE') {
+      console.error('[single-instance] REFUSED: port ' + PORT + ' is already held by another server. ONE SERVER ONLY - this process exits.');
+      try {
+        fs.appendFileSync(path.join(HERE, 'crash.log'),
+          new Date().toISOString() + ' pid=' + process.pid + ' SINGLE_INSTANCE_REFUSED EADDRINUSE port=' + PORT + String.fromCharCode(10));
+      } catch (e2) { }
+      process.exit(2);
+    }
+    console.error('[listen] error:', e && e.message ? e.message : e);
+    process.exit(1);
+  });
   server.listen(PORT, HOST, () => {
     BOOTMARK('listening');
     console.log('Kai-LIVE (LIVE) listening on http://' + HOST + ':' + PORT + '/');
@@ -5979,9 +5997,44 @@ process.on('unhandledRejection', (e) => {
 });
 
 if (require.main === module) {
-  boot().catch(e => {
-    console.error('[boot] Fatal error:', e.message, e.stack);
-    process.exit(1);
+  // ==========================================================================
+  // ONE SERVER ONLY (2026-12-09) - OPERATOR LAW, hardwired into the process.
+  // "only one server can ever be running at a time... make the winning server
+  //  that feeds wins to my phone be the one that lives"
+  // The incumbent is NEVER evicted here: a newcomer refuses and exits, and only
+  // a demonstrably DEAD or WEDGED owner loses the lock. Acquired BEFORE boot(),
+  // so a doomed instance does no work at all - no feeds, no DB, no orders.
+  // Escape hatch for the operator: set KAI_FORCE_SINGLE=1 to override.
+  // ==========================================================================
+  const LOCK_FILE = path.join(HERE, 'server.lock');
+  const FORCE = String(ENV.KAI_FORCE_SINGLE || process.env.KAI_FORCE_SINGLE || '') === '1';
+  SINGLE_INSTANCE.acquire(LOCK_FILE, {
+    force: FORCE,
+    probe: () => SINGLE_INSTANCE.tcpProbe(HOST, PORT),
+  }).then((lock) => {
+    if (!lock.ok) {
+      const why = SINGLE_INSTANCE.explain(lock);
+      console.error('[single-instance] ' + why);
+      try {
+        fs.appendFileSync(path.join(HERE, 'crash.log'),
+          new Date().toISOString() + ' pid=' + process.pid + ' SINGLE_INSTANCE_REFUSED ' + JSON.stringify(lock.owner || {}) + String.fromCharCode(10));
+      } catch (e) { }
+      process.exit(2);                 // a second server dies here, before it can touch the account
+    }
+    try {
+      fs.appendFileSync(path.join(HERE, 'crash.log'),
+        new Date().toISOString() + ' pid=' + process.pid + ' SINGLE_INSTANCE_ACQUIRED force=' + FORCE + String.fromCharCode(10));
+    } catch (e) { }
+    console.log('[single-instance] acquired (pid ' + process.pid + ') -> ' + LOCK_FILE);
+    process.on('exit', () => { try { lock.release(); } catch (e) { } });
+    boot().catch(e => {
+      console.error('[boot] Fatal error:', e.message, e.stack);
+      try { lock.release(); } catch (e2) { }
+      process.exit(1);
+    });
+  }).catch((e) => {
+    console.error('[single-instance] acquire failed:', e && e.message ? e.message : e);
+    process.exit(3);
   });
 }
 module.exports = { handle, snapshotPayload, liveAccountPayload, cards, state, engineTick, pollSpot, noBook, openLivePosition, closeLivePosition, markLivePositions };
