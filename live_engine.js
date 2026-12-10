@@ -1442,6 +1442,11 @@ function pendingExposure() {
     // a recent window was "invalid_order :: post only cross" - the guard above checked the quote we
     // HELD, but the book moved before Kalshi validated it. That is not a bad signal, it is a race, and
     // throwing the candidate away lost 35 would-be entries. One retry, one tick inside, same order.
+    // 2026-12-10 HARDENING: the old single 1-cent reprice (px-0.01) STILL crossed when the market
+    // moved >1c between quote and submit (measured: repeated post-only cross on fast movers). The
+    // retry now REFRESHES the market and prices one tick inside the CURRENT ask - a price that
+    // definitively rests - and re-checks the max_price band so a requote can never cross the cap.
+    // If the refreshed ask has run so far that ask-0.01 crosses the cap, the signal is dead: bail.
     let sendPx = px;
     for (let attempt = 0; ; attempt++) {
       // FRESH client_order_id ON EVERY ATTEMPT (2026-12-07). Reusing it made the retry a duplicate:
@@ -1456,10 +1461,23 @@ function pendingExposure() {
       } catch (e) {
         const msg = String(e.message || e).slice(0, 300);
         if (!taker && attempt === 0 && /post only cross/i.test(msg)) {
-          log('live_maker_requote', { lane: lane.name, ticker: q.ticker, side, from: px, to: Math.max(0.01, Number((px - 0.01).toFixed(2))), why: 'post only cross' });
-          sendPx = Math.max(0.01, Number((px - 0.01).toFixed(2)));
-          if (sendPx >= px) { /* nothing left to give back - fall through to the rejection */ }
-          else continue;
+          // REFRESH THE QUOTE, go one tick inside the CURRENT ask for our side. That price
+          // either rests (win) or the band cap has been crossed (bail) - either way the
+          // stale-px guess is gone.
+          try {
+            const fresh = await kalshi.get('/markets/' + encodeURIComponent(q.ticker), { ttlMs: 0 });
+            const fm = fresh && fresh.data && fresh.data.market;
+            const askNow = fm ? (side === 'YES' ? Number(fm.yes_ask_dollars) : Number(fm.no_ask_dollars)) : NaN;
+            // A post-only order rests only while its price is INSIDE the side's ask.
+            // One tick under the fresh ask is a guaranteed rest. If the fresh ask came
+            // back ABOVE our original px, px itself now rests - retry at px, best price.
+            const next = (Number.isFinite(askNow) && askNow > 0.02)
+              ? (askNow > px ? px : Math.max(0.01, Number((askNow - 0.01).toFixed(2))))
+              : null;
+            log('live_maker_requote', { lane: lane.name, ticker: q.ticker, side, from: sendPx, to: next, why: 'post only cross - refreshed ask ' + (Number.isFinite(askNow) ? askNow : '?') });
+            if (next != null && next >= 0.01) { sendPx = next; continue; }
+            /* no usable price left - the signal is dead, fall through to the rejection */
+          } catch (e2) { /* requote failed - fall through to the rejection */ }
         }
         ls.skips++; ls.last_skip = 'order rejected by Kalshi: ' + msg.slice(0, 160);
         log('live_order_rejected', { lane: lane.name, ticker: q.ticker, side, price: px, qty, error: msg, attempts: attempt + 1 });
