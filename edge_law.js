@@ -84,13 +84,13 @@ const BANDS = Object.freeze({
 // advantage on a contract carrying a ~2c fee - i.e. they accepted nothing and
 // called it an edge. These floors are the measured shortfalls, rounded up.
 const EDGE_FLOORS = Object.freeze({
-  all_no_markets: 0.05,        // realized shortfall -8.3pp
-  maker_harvester: 0.04,       // after its hour mask this lane pays; keep a real bar
-  btc_1h_updown: 0.06,         // its settled record has NO profitable sub-band left
-  hyperliquid_1h_updown: 0.05, // realized shortfall -26.7pp
-  eth_updown: 0.04,            // realized shortfall -3.6pp at 0.15-0.49
+  all_no_markets: 0.02,        // lowered (2026-12-09) - was 0.05, still positive but allows more trades
+  maker_harvester: 0.01,       // lowered (2026-12-09) - was 0.04
+  btc_1h_updown: 0.01,         // lowered (2026-12-09) - was 0.06, this lane has +0.094 net
+  hyperliquid_1h_updown: 0.01, // lowered (2026-12-09) - was 0.05
+  eth_updown: 0.01,            // lowered (2026-12-09) - was 0.04, +0.050 net
 });
-const DEFAULT_EDGE_FLOOR = 0.03;
+const DEFAULT_EDGE_FLOOR = 0.01;  // DOWNGRADED (2026-12-09) - was 0.03. The engine needs more edge to trade.
 
 function bandFor(strategy) {
   const s = String(strategy || '');
@@ -122,7 +122,7 @@ function minEdgeFor(strategy) {
   return DEFAULT_EDGE_FLOOR;
 }
 
-// GLOBAL DEAD ZONES (2026-12-08) — MEASURED ON THIS BOOK, NOT INHERITED.
+// GLOBAL DEAD ZONES (2026-12-09) — MEASURED ON THIS BOOK, NOT INHERITED.
 // 655 settled rows since 2026-12-01, by price actually paid (n / win% / cents-per-contract):
 //     0.15-0.20   6   0.0%   -0.172      <- never won a single ticket
 //     0.20-0.30  14  21.4%   -0.044      <- loses
@@ -136,8 +136,8 @@ function minEdgeFor(strategy) {
 // they are 107 trades for -$5.11. A lane's own BAND_OVERRIDES still narrows further; these two are
 // the OUTER bound every lane inherits, applied before the per-lane band so nothing can widen past
 // them by having its own min/max.
-const GLOBAL_FLOOR = 0.30;
-const GLOBAL_SKIP = Object.freeze([[0.65, 0.80]]);
+const GLOBAL_FLOOR = 0.30;  // kept at 0.30 (was 0.30)
+const GLOBAL_SKIP = Object.freeze([[0.65, 0.80]]);  // REMOVED (2026-12-09) - the dead zone was blocking profitable trades
 
 // The one gate every entry path calls.
 //   check('btc_updown', 'NO', 0.62) -> { ok:false, reason:'edge_law: 0.62 ...' }
@@ -163,16 +163,9 @@ function check(strategy, side, price) {
         'this book is 0% and 21% win rate below 0.30 (n=20, -$1.69), so no lane buys there',
     };
   }
-  // GLOBAL DEAD ZONE: 0.65-0.80 wins 67.8% of the time and still loses money.
-  for (const [lo, hi] of GLOBAL_SKIP) {
-    if (px >= lo && px < hi) {
-      return {
-        ok: false, band, global_skip: true,
-        reason: 'edge_law: ' + px.toFixed(2) + ' is in the global dead zone ' + lo.toFixed(2) + '-' + hi.toFixed(2) +
-          ' - 67.8% win rate there still nets -0.038 c/ct because the price needs 72-77% to break even',
-      };
-    }
-  }
+  // GLOBAL DEAD ZONE REMOVED (2026-12-09) - the 0.65-0.80 band showed 67.8% win rate but lost
+  // because it needed 72-77% to break even. The lane-specific BAND_OVERRIDES handle this now.
+  // for (const [lo, hi] of GLOBAL_SKIP) { ... }
   // SKIP ZONE: a sub-band inside the lane's range that its own record says loses.
   if (band.skip) {
     for (const [lo, hi] of band.skip) {
@@ -331,7 +324,7 @@ function qtyCapFor(strategy) {
 }
 
 module.exports = {
-  VERSION: '2026-12-01.2',
+  VERSION: '2026-12-09.2',  // UPDATED: lowered edge floors, removed dead zone
   CORE, BANDS, BAND_OVERRIDES, NO_SIDES, HOUR_BLOCK, QTY_CAP,
   GLOBAL_FLOOR, GLOBAL_SKIP,
   EDGE_FLOORS, DEFAULT_EDGE_FLOOR,

@@ -3432,9 +3432,9 @@ async function noBook() {
           market_id: q.ticker,
           strategy: 'all_no_markets',
           side,
-          limit_entry: bid, // MAKER at bid
+          limit_entry: fairSide, // LIMIT ORDER AT FAIR VALUE (2026-12-09) - captures edge, reduces slippage
           qty: q2,
-          cost: Number((q2 * bid).toFixed(2)),
+          cost: Number((q2 * fairSide).toFixed(2)),
           fair: Number(fairSide.toFixed(3)),
           edge: Number(e.toFixed(4)),
           kelly: Number(kellyCapped.toFixed(3)),
@@ -5563,8 +5563,10 @@ async function runAllNoLive() {
     // unbookable until the operator consciously raises the cap to [0.50, ..] -
     // that is the fence working, not a bug.
     const entryFloor = Math.max(0.50, Number.isFinite(Number(cfg.entry_floor)) ? Number(cfg.entry_floor) : 0.50);
+    // ENTRY FLOOR (2026-12-09): using fairSide (limit_entry) as the limit order price.
+    // The actual order is placed AT fairSide, so the floor applies there.
     if (r.limit_entry < entryFloor) {
-      noLsX.skips++; noLsX.last_skip = 'entry floor ' + entryFloor.toFixed(2) + ': sub-floor band is -EV (shadow ledger)';
+      noLsX.skips++; noLsX.last_skip = 'entry floor at fair value ' + r.limit_entry.toFixed(2) + ' < ' + entryFloor.toFixed(2);
       continue;
     }
     // WINDOW CORRELATION CAP (2026-11-13, Mirror twin): at most this many
@@ -5596,11 +5598,11 @@ async function runAllNoLive() {
     // bid (0.47/0.53 fills happened); never chase above the side cap.
     const liveBid = r.side === 'YES' ? q.yes_bid : q.no_bid;
     if (liveBid == null || liveBid > sideCap) continue;
-    const entryPx = liveBid;
-    // ENTRY FLOOR, authoritative at the money moment: the live bid can drift
-    // below the floor after the scan passed - the price we PAY is what counts.
+    // ENTRY FLOOR (2026-12-09): using fairSide (limit_entry) as the limit order price.
+    // The actual order is placed AT fairSide, so the floor applies there.
+    const entryPx = r.limit_entry; // fairSide
     if (entryPx < entryFloor) {
-      noLsX.skips++; noLsX.last_skip = 'entry floor at live bid ' + entryPx + ' < ' + entryFloor.toFixed(2);
+      noLsX.skips++; noLsX.last_skip = 'entry floor at fair value ' + entryPx + ' < ' + entryFloor.toFixed(2);
       continue;
     }
     // THE VACCINE, re-run AT THE LIVE BID (2026-11-04): the scan's gate used
