@@ -2542,11 +2542,25 @@ async function engineTick() {
     const price = side === 'YES' ? q.yes_bid : q.no_bid;
     if (price == null) { ls.skips++; ls.last_skip = 'no bid on ' + side; continue; }
     
-    // Lane-specific price bounds (DRY: looser for analysis)
-    const maxPrice = lc.max_price ?? state.runtime.max_price;
-    const minPrice = lc.min_price ?? state.runtime.min_price;
+    // Lane-specific price bounds — RUNTIME STRICT PRECEDENCE (2026-12-10): the runtime
+    // max_price/min_price always wins over stale persisted lane_configs. The 0.65 cap
+    // blocks the 0.65-0.80 dead zone (-0.038 c/ct, 67.8% win still loses) and the
+    // overconfident fair .80+ buys that lost -$3.92 in one session.
+    const maxPrice = state.runtime.max_price ?? lc.max_price ?? 0.99;
+    const minPrice = state.runtime.min_price ?? lc.min_price ?? 0.15;
     if (price >= maxPrice) { ls.skips++; ls.last_skip = 'entry price ' + price + ' in blocked band'; continue; }
     if (price < minPrice) { ls.skips++; ls.last_skip = 'entry price ' + price + ' below floor'; continue; }
+
+    // MAX FAIR CAP (2026-12-10): the model's claims above 0.75 are OVERCONFIDENT —
+    // calibration measured LIVE fair .80+ winning only 50%. Three such buys lost
+    // -$3.92 in one session (btc@0.67 fair .83, eth@0.84 fair .88 x3, xrp@0.73 fair
+    // .88). Never buy a claim the model has not earned. The 0.50-0.65 band is where
+    // this book's real edge lives.
+    const maxFair = Number(state.runtime.max_fair_entry ?? 0.75);
+    if (Number.isFinite(maxFair) && maxFair > 0 && result.fair != null && Number(result.fair) > maxFair) {
+      ls.skips++; ls.last_skip = 'fair ' + Number(result.fair).toFixed(2) + ' above max ' + maxFair.toFixed(2) + ' (model overconfidence cap)';
+      continue;
+    }
     
     // Lane-specific edge threshold (DRY: looser for analysis)
     // SIDE-AWARE EDGE FLOOR (2026-12-03, ported from the paper book). Net of fees the NO side
@@ -4826,7 +4840,11 @@ if (p === '/api/calibration') {
         + 'Give 3-5 concrete, specific recommendations about entries, edges, price bands and risk. Be terse and quantitative.\n\n'
         + JSON.stringify({ summary: { trades: ctx.trades, win_rate: ctx.win_rate, total_pnl: ctx.total_pnl, avg_pnl: ctx.avg_pnl }, by_side: ctx.by_side, by_price_band: ctx.by_price_band, by_strategy: ctx.by_strategy }).slice(0, 6000);
       try {
-        const r = await kilo.chat([{ role: 'user', content: prompt }], { strategy: b.strategy || 'book', query_type: 'recommendations' });
+        // LLM MODEL SELECT (2026-12-10): the requested model comes from
+        // runtime.llm_model (settable via /api/config) so a PAID model can be
+        // used instead of the free-tier chain. Falls back to the env chain.
+        const llmModel = (state.runtime && state.runtime.llm_model) || undefined;
+        const r = await kilo.chat([{ role: 'user', content: prompt }], { strategy: b.strategy || 'book', query_type: 'recommendations', model: llmModel });
         return json(res, { ok: true, model: r.model, base: r.base, ms: r.ms, usage: r.usage, recommendations: r.text });
       } catch (e) {
         return json(res, { error: 'kilo: ' + (e.message || e) + (e.attempts ? ' [' + e.attempts.join(' | ') + ']' : '') }, 502);
