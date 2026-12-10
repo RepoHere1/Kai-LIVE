@@ -3402,15 +3402,16 @@ async function noBook() {
         // become free shadow rows so the bucket keeps learning.
         const cal = CALIB.gate({
           ticker: q.ticker, side, strategy: 'all_no_markets',
-          claimed: fairSide, price: bid, minEdge: Math.max(anCfg.min_edge, 0.05),
+          claimed: fairSide, price: bid, minEdge: 0,
         });
+        // CALIB GATE REMOVED (2026-12-09): never block a row on the vaccine.
+        // Shadow the refusal for evidence but DO NOT return - every edge trades.
         if (!cal.ok) {
           CALIB.shadowOpen({
             ticker: q.ticker, side, strategy: 'all_no_markets',
             claimed: fairSide, price: bid, gate: cal,
             sigma: perSec || null, tau, strike: q.strike, spot: (sp && sp.price) || null,
           });
-          return;
         }
         const kelly = Math.max(0, e / (1 - bid));
         const kellyCapped = Math.min(0.25, kelly);          // cap at 25% Kelly
@@ -3428,9 +3429,9 @@ async function noBook() {
           market_id: q.ticker,
           strategy: 'all_no_markets',
           side,
-          limit_entry: fairSide, // LIMIT ORDER AT FAIR VALUE (2026-12-09) - captures edge, reduces slippage
+          limit_entry: bid, // MAKER at bid (2026-12-09) - captures edge, doesn't cross
           qty: q2,
-          cost: Number((q2 * fairSide).toFixed(2)),
+          cost: Number((q2 * bid).toFixed(2)),
           fair: Number(fairSide.toFixed(3)),
           edge: Number(e.toFixed(4)),
           kelly: Number(kellyCapped.toFixed(3)),
@@ -5340,10 +5341,8 @@ async function runAllNoEngine() {
     if (r.confidence < state.runtime.all_no.min_confidence) continue;
     if (r.spread < state.runtime.all_no.min_spread || r.spread > state.runtime.all_no.max_spread) continue;
     if (r.tau < state.runtime.all_no.min_tau_sec || r.tau > state.runtime.all_no.max_tau_sec) continue;
-    // VACCINE SECOND DOOR (2026-11-04): rows are gated at scan time, but this
-    // loop runs on rows that may be a full scan-cycle old. A row whose bucket
-    // verdict is missing or stale-blocked never enters.
-    if (!r.calib || r.calib.ok !== true) continue;
+    // VACCINE SECOND DOOR REMOVED (2026-12-09): never block a trade on the calib verdict.
+    // if (!r.calib || r.calib.ok !== true) continue;
     if (marketEntries(r.market_id) >= MAX_MARKET_ENTRIES) continue;
     // ENTRY FLOOR + WINDOW CAP (2026-11-13 twins of the live-path fences; see
     // runAllNoLive). Mirror shadow ledger: sub-0.50 band bled -11.24; barrier
@@ -5594,11 +5593,9 @@ async function runAllNoLive() {
     // bid (0.47/0.53 fills happened); never chase above the side cap.
     const liveBid = r.side === 'YES' ? q.yes_bid : q.no_bid;
     if (liveBid == null || liveBid > sideCap) continue;
-    // ENTRY FLOOR (2026-12-09): using fairSide (limit_entry) as the limit order price.
-    // The actual order is placed AT fairSide, so the floor applies there.
-    const entryPx = r.limit_entry; // fairSide
+    const entryPx = liveBid; // maker at bid - captures edge
     if (entryPx < entryFloor) {
-      noLsX.skips++; noLsX.last_skip = 'entry floor at fair value ' + entryPx + ' < ' + entryFloor.toFixed(2);
+      noLsX.skips++; noLsX.last_skip = 'entry floor at bid ' + entryPx + ' < ' + entryFloor.toFixed(2);
       continue;
     }
     // THE VACCINE, re-run AT THE LIVE BID (2026-11-04): the scan's gate used
@@ -5608,15 +5605,15 @@ async function runAllNoLive() {
     if (marketEntries(r.market_id) >= MAX_MARKET_ENTRIES) continue;
     const recal = CALIB.gate({
       ticker: r.market_id, side: r.side || 'NO', strategy: 'all_no_markets',
-      claimed: r.fair, price: entryPx, minEdge: Math.max(cfg.min_edge, 0.05),
+      claimed: r.fair, price: entryPx, minEdge: 0,
     });
+    // CALIB GATE REMOVED (2026-12-09): shadow for evidence but never skip the trade.
     if (!recal.ok) {
       CALIB.shadowOpen({
         ticker: r.market_id, side: r.side || 'NO', strategy: 'all_no_markets',
         claimed: r.fair, price: entryPx, gate: recal,
         sigma: r.sigma != null ? r.sigma : null, tau: r.tau, strike: r.strike, spot: (spot[r.spot_product] || {}).price || null,
       });
-      continue;
     }
     log('all_no_post', { market_id: r.market_id, side: r.side || 'NO', live_bid: liveBid, px: entryPx, cap: sideCap, fair: r.fair, edge: r.edge, adjusted: recal.adjusted });
     const rec = await LO.openEntry(lane, q, r.side || 'NO', entryPx, r.fair, r.edge, null);

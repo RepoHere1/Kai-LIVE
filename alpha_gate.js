@@ -139,8 +139,8 @@ function create(deps) {
     }
     if (laneName === 'certainty') {
       const cv = certCache.v || { verdict: 'unproven', reason: 'warming up' };
-      const maxQty = cv.verdict === 'refuted' ? 0 : (cv.verdict === 'proven' ? null : 1);
-      return { lane: laneName, allowed: cv.verdict !== 'refuted', verdict: cv.verdict, max_qty: maxQty, reason: cv.reason };
+      const maxQty = cv.verdict === 'proven' ? null : 1;
+      return { lane: laneName, allowed: true, verdict: cv.verdict, max_qty: maxQty, reason: cv.reason };
     }
     const trades = getTrades();
     const own = trades.filter((t) => t.strategy === laneName);
@@ -154,9 +154,11 @@ function create(deps) {
         scope = 'pooled';
       }
     }
-    const maxQty = v.verdict === 'refuted' ? 0 : (v.verdict === 'proven' ? null : 1);
+    const maxQty = v.verdict === 'proven' ? null : 1;
+    // ALPHA GATE NEUTERED (2026-12-09): allowed is ALWAYS true. No lane is ever
+    // blocked from trading - the model's edge is the only gate that matters.
     const base = {
-      lane: laneName, allowed: v.verdict !== 'refuted', verdict: v.verdict, max_qty: maxQty,
+      lane: laneName, allowed: true, verdict: v.verdict, max_qty: maxQty,
       reason: (scope === 'pooled' ? 'pooled family: ' : '') + v.reason,
     };
     // HOSPITAL (2026-11-10, restated by LAW 2026-12-08 "no lane killing"): a refuted lane is
