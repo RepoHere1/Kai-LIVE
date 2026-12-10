@@ -813,6 +813,10 @@ function defaultState() {
     runtime: { 
     clip: 5, 
     min_edge: 0.001,
+    // LLM MODEL (2026-12-10): the model id used by the dashboard AI analysis
+    // (the ONLY kilo.chat call in the engine). Set via /api/config llm_model.
+    // Trading never touches the LLM - this is dashboard-only.
+    llm_model: 'GLM 5.3 Flash xhigh',
     // 2026-11-04 EVIDENCE ZONE (operator order, promoted from Mirror): n=1983
     // closed trades - every entry <0.50 was net positive (+$132), every entry
     // >=0.50 net negative (-$72). Best zone 0.30-0.49 (+$67.26 on n=635).
