@@ -20,7 +20,7 @@
 // (OPERATOR_LAWS 2026-12-08 - a lane that cannot trade cannot produce the evidence that cures it).
 // ===========================================================================
 
-const TRIGGER = 0.20;   // start braking at 20% below the high-water mark (was 10%, raised 2026-12-10)
+const TRIGGER = 0.25;   // start braking at 25% below the high-water mark (was 10%, raised 2026-12-10)
 const CUT = 0.50;       // and stake half
 const DEEP = 0.25;      // a quarter below the peak is a deeper problem
 const DEEP_CUT = 0.25;
