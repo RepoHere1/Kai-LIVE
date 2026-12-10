@@ -1046,7 +1046,7 @@ function pendingExposure() {
           // SHADOW THE DNA REFUSAL (operator order 2026-11-10): out-of-DNA
           // candidates are the evidence the NEXT DNA generation mines.
           if (shadowOpen) shadowOpen({ ticker: q.ticker, side: side || 'NO', strategy: lane && lane.name, claimed: fair, price: p });
-          return null;
+          // REHAB DNA GATE REMOVED (2026-12-09): never block - shadow only, trade on.
         }
       }
     }
