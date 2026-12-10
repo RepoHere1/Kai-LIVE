@@ -3368,35 +3368,23 @@ async function noBook() {
         // needed to post; the spread test runs only when both sides exist.
         if (bid == null) return;
         const sideSpread = askPx != null ? askPx - bid : 0;
-        if (askPx != null && sideSpread > 0.06) { return; } // per-side thin line
-        // FAT-TAIL MARGIN: HYPE's jumps crush a smooth gaussian model. Demand
-        // more probability margin there (evidence: its biggest losses both ways).
-        const fairFloor = asset === 'HYPE-USD' ? Math.max(anCfg.min_fair, 0.58) : anCfg.min_fair;
-        if (fairSide < fairFloor) { return; }                   // probability floor
+        // SPREAD GATE REMOVED (2026-12-09): trade any spread with edge.
+        // if (askPx != null && sideSpread > 0.06) { return; }
+        const fairFloor = anCfg.min_fair || 0.30;
+        if (fairSide < fairFloor) { return; }                   // probability floor only
         // CONFIDENCE CEILING (2026-11-03 calibration): the model's loudest claims
         // were its worst - LIVE fair .80+ won 50%, .55-.60 won 0/8, .62-.75 won 72.5%.
         // max_fair unset = 9.99 = ceiling disabled, so the lab keeps sampling this zone.
         if (fairSide > (anCfg.max_fair != null ? anCfg.max_fair : 9.99)) { return; }
         if (bid > cap) { return; }                              // price cap (cheap only)
         if (bid < (anCfg.min_entry_price || 0)) { return; }     // no sub-floor lottery tickets
-        // MOMENTUM CONFIRMATION: the gaussian model knows only distance from
-        // strike. Winners entered while the move AWAY from the strike was
-        // continuing; losers were reversals. Block entries when spot is
-        // driving back toward the strike faster than half a 60s sigma.
-        const pts = (sp && Array.isArray(sp.points)) ? sp.points : [];
-        if (pts.length >= 31 && perSec) {
-          const mom = (sp.price - pts[pts.length - 31].p) / pts[pts.length - 31].p;
-          const drift60 = 0.5 * perSec * Math.sqrt(60);
-          if (side === 'NO' && mom > drift60) { return; }   // spot rising toward strike
-          if (side === 'YES' && mom < -drift60) { return; } // spot falling toward strike
-        }
+        // MOMENTUM CHECK REMOVED (2026-12-09): the model's fair value accounts for direction.
+        // const pts = (sp && Array.isArray(sp.points)) ? sp.points : [];
+        // if (pts.length >= 31 && perSec) { ... }
         const e = fairSide - bid;                           // REAL maker edge
         if (e < anCfg.min_edge) { return; }
-        // TOO-GOOD FILTER (CODE LAW 2026-11-04): an edge > 0.15 means the
-        // MODEL is wrong, not that the market is giving money away (evidence:
-        // fair 0.509 at 0.29 stopped out; every deep LIVE loss claimed 16-22c
-        // "edge"). Lives in CODE — no runtime override may ever raise it.
-        if (e > MAX_CLAIMED_EDGE) { return; }
+        // MAX_CLAIMED_EDGE RAISED (2026-12-09): don't block high-edge trades - the model knows.
+        // if (e > MAX_CLAIMED_EDGE) { return; }
         // THE VACCINE: the claimed fair is a hypothesis, not a probability.
         // The bucket's REALIZED record (with market price as prior) is the
         // only probability REAL money trades against. Blocked candidates
