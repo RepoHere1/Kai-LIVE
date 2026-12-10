@@ -1509,6 +1509,33 @@ function pendingExposure() {
         const o = await currentOrder(rec);
         await syncEntry(rec, o.filled, o.cost, o.fees);
         const ageMs = Date.now() - Date.parse(rec.placed_at);
+        // SOUR ORDER GUARD (2026-12-10): a resting maker order is a promise to buy at
+        // the bid. If the model's fair value dropped below the order price while the
+        // order rested, filling it would be a probable loss. Re-evaluate and kill the
+        // sour ones BEFORE the TTL check, so a turned-sour order never lives long
+        // enough to fill against us. This runs every reconcile tick (every few sec).
+        if (rec.status === 'resting' && deps.recomputeFair && rec.meta && rec.meta.strike) {
+          const fairNow = deps.recomputeFair(rec.meta);
+          if (fairNow != null) {
+            const side = String(rec.side || 'NO').toUpperCase();
+            const fairSide = side === 'YES' ? (1 - fairNow) : fairNow;
+            const edge = Number((fairSide - rec.price).toFixed(4));
+            if (edge <= 0) {
+              try {
+                await kalshi.cancelOrderV2(rec.order_id, rec.ticker);
+                rec.status = 'cancelling';
+                rec.cancel_sent_at = Date.now();
+                log('sour_order_cancelled', {
+                  lane: rec.lane, ticker: rec.ticker, side,
+                  order_price: rec.price, fair_at_entry: rec.meta.fair, fair_now: fairSide,
+                  edge, reason: 'fair value dropped below order price - filling would be a loss',
+                });
+              } catch (e) {
+                log('sour_order_cancel_error', { order_id: rec.order_id, error: String(e.message || e).slice(0, 240) });
+              }
+            }
+          }
+        }
         if (rec.status === 'cancelling') {
           const sinceCancel = Date.now() - (rec.cancel_sent_at || 0);
           if (isCancelled(o.status) || o.status === 'executed' || sinceCancel > CANCEL_SETTLE_MS) {

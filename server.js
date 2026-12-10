@@ -1298,6 +1298,21 @@ const LO = require('./live_engine').create({
   // a systemic gate (transmission off / toxic hour) refuses them.
   shadowOpen: (o) => { try { return CALIB.shadowOpen(o); } catch (e) { return false; } },
   spotPrice: (asset) => { const s = spot[asset]; return s && Number.isFinite(s.price) ? s.price : null; },
+  // SOUR ORDER GUARD (2026-12-10): re-evaluate the model's fair value for a resting order.
+  // Returns P(NO wins) from the current spot, strike, close_time — same model as noBook.
+  recomputeFair: (meta) => {
+    try {
+      if (!meta || !meta.strike || !meta.close_time || !meta.spot_product) return null;
+      const sp = spot[meta.spot_product];
+      if (!sp || !Number.isFinite(sp.price) || sp.price <= 0) return null;
+      const perSec = perSecondVol(meta.spot_product, 900);
+      if (!perSec || perSec <= 0) return null;
+      const tau = Math.max(0, (new Date(meta.close_time).getTime() - Date.now()) / 1000);
+      if (tau < 5) return null; // too close to expiry - don't cancel on noise
+      const fair = 1 - normCdf(Math.log(sp.price / Number(meta.strike)) / (perSec * Math.sqrt(tau)));
+      return Number.isFinite(fair) ? Number(fair.toFixed(4)) : null;
+    } catch (e) { return null; }
+  },
   hourBlocked: () => hourBlockedUtc(),
   // HOUR EDGE GOVERNOR (OPERATOR LAW 2026-12-08). The entry path never blocks an hour; it prices it.
   // Wired here so the engine owns no hour table of its own - hour_law.js measures the book.
