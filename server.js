@@ -2517,9 +2517,10 @@ async function engineTick() {
     if (!result.side) { ls.skips++; ls.last_skip = result.reason || 'no signal'; continue; }
 
     // Regime filter: skip toxic regimes (use lane-specific avoid list)
-    if (lc.regime_avoid && lc.regime_avoid.includes(result.regime)) {
-      ls.skips++; ls.last_skip = 'regime filter: ' + result.regime; continue;
-    }
+    // REGIME AVOID REMOVED (2026-12-09): never block on regime - trade everything with edge.
+    // if (lc.regime_avoid && lc.regime_avoid.includes(result.regime)) {
+    //   ls.skips++; ls.last_skip = 'regime filter: ' + result.regime; continue;
+    // }
 
     const side = result.side;
     // Maker entry: use bid instead of ask

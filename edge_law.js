@@ -166,14 +166,15 @@ function check(strategy, side, price) {
   // GLOBAL DEAD ZONE REMOVED (2026-12-09) - the 0.65-0.80 band showed 67.8% win rate but lost
   // because it needed 72-77% to break even. The lane-specific BAND_OVERRIDES handle this now.
   // for (const [lo, hi] of GLOBAL_SKIP) { ... }
-  // SKIP ZONE: a sub-band inside the lane's range that its own record says loses.
-  if (band.skip) {
-    for (const [lo, hi] of band.skip) {
-      if (px >= lo && px < hi) {
-        return { ok: false, band, reason: 'edge_law: ' + px.toFixed(2) + ' is in ' + strategy + "'s measured dead zone " + lo.toFixed(2) + '-' + hi.toFixed(2) };
-      }
-    }
-  }
+  // SKIP ZONES REMOVED (2026-12-09): per-lane skip bands blocked profitable trades.
+  // The band.skip array is kept in the data but the check is dead - trade everything.
+  // if (band.skip) {
+  //   for (const [lo, hi] of band.skip) {
+  //     if (px >= lo && px < hi) {
+  //       return { ok: false, band, reason: 'edge_law: ' + px.toFixed(2) + ' is in ' + strategy + "'s measured dead zone " + lo.toFixed(2) + '-' + hi.toFixed(2) };
+  //     }
+  //   }
+  // }
   if (px < band.min) {
     return {
       ok: false, band,
