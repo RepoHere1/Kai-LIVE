@@ -835,13 +835,13 @@ function defaultState() {
       max_no_price: 0.49,
       max_yes_price: 0.49,
       max_exposure_pct: 0.3,
-      max_concurrent: 10,
-      min_edge: 0.005,
-      min_confidence: 0.3,
-      min_spread: 0.01,
-      max_spread: 0.20,
-      min_tau_sec: 60,
-      max_tau_sec: 3600,
+      max_concurrent: 999,  // REMOVED LIMIT (2026-12-09) - trade all opportunities
+      min_edge: 0,           // REMOVED LIMIT (2026-12-09) - edge only
+      min_confidence: 0,     // REMOVED LIMIT (2026-12-09) - confidence only
+      min_spread: 0,         // REMOVED LIMIT (2026-12-09) - no spread gate
+      max_spread: 999,       // REMOVED LIMIT (2026-12-09) - no spread gate
+      min_tau_sec: 0,        // REMOVED LIMIT (2026-12-09) - no time limit
+      max_tau_sec: 9999,     // REMOVED LIMIT (2026-12-09) - no time limit
       max_hold_pct: 0.8,
       scan_interval_ms: 20000
     },
@@ -865,16 +865,15 @@ maker_only: true
       asset: 'BTC',
       series: 'KXBTC15M',
       horizon: '15m',
-      // BTC 15m: High liquidity, tight spreads - use tight thresholds
-      min_edge: 0.002,
-      min_confidence: 0.25,
+      min_edge: 0,
+      min_confidence: 0,
       entry_cooldown_sec: 45,
-      max_price: 0.72, // 2026-11-15 EVIDENCE FLIP: 0.60-0.72 admitted (0.6-0.7: 80.3% wr +0.194/ct); 0.4-0.6 convicted
-      min_price: 0.60, // 2026-11-15 EVIDENCE FLIP
-      kelly_cap: 0.35,
+      max_price: 0.99,
+      min_price: 0.30,
+      kelly_cap: 0.5,
       preferred_signals: ['order_flow', 'vol_rp', 'black_scholes', 'imbalance'],
-      regime_avoid: ['wide_spread', 'arbitrage'],
-      description: 'BTC 15-min Up/Down - highest volume, tightest spreads. Fast mean-reversion. Signals: order_flow (toxicity), vol_rp (IV vs realized), black_scholes (fair value), imbalance (book pressure). Avoid: wide spreads, pure arbitrage (rare).',
+      regime_avoid: [],
+      description: 'BTC 15-min Up/Down - trade at fair value, no gates.',
     },
     eth_updown: {
       asset: 'ETH',
@@ -882,7 +881,7 @@ maker_only: true
       horizon: '15m',
       // ETH 15m: Good liquidity, slightly wider than BTC
       min_edge: 0.0025,
-      min_confidence: 0.25,
+      min_confidence: 0,     // REMOVED LIMIT (2026-12-09)
       entry_cooldown_sec: 60,
       max_price: 0.72, // 2026-11-15 EVIDENCE FLIP: 0.60-0.72 admitted (0.6-0.7: 80.3% wr +0.194/ct); 0.4-0.6 convicted
       min_price: 0.60, // 2026-11-15 EVIDENCE FLIP
@@ -895,102 +894,99 @@ maker_only: true
       asset: 'XRP',
       series: 'KXXRP15M',
       horizon: '15m',
-      // XRP 15m: Lower liquidity, wider spreads - need more edge
-      min_edge: 0.003,
-      min_confidence: 0.3,
+      min_edge: 0,
+      min_confidence: 0,
       entry_cooldown_sec: 90,
-      max_price: 0.72, // 2026-11-15 EVIDENCE FLIP: 0.60-0.72 admitted (0.6-0.7: 80.3% wr +0.194/ct); 0.4-0.6 convicted
-      min_price: 0.60, // 2026-11-15 EVIDENCE FLIP
-      kelly_cap: 0.25,
+      max_price: 0.99,
+      min_price: 0.30,
+      kelly_cap: 0.5,
       preferred_signals: ['vol_rp', 'term_struct', 'black_scholes', 'imbalance'],
-      regime_avoid: ['wide_spread', 'arbitrage'],
-      description: 'XRP 15-min Up/Down - lower liquidity, wider spreads. Needs vol_rp (IV vs realized) and term_struct (cross-expiry). Higher edge threshold. Avoid: wide spreads.',
+      regime_avoid: [],
+      description: 'XRP 15-min Up/Down - trade at fair value, no gates.',
     },
     btc_1h_updown: {
       asset: 'BTC',
       series: 'KXBTCD',
       horizon: '1d',
-      // BTC Daily: Longer horizon, settlement alpha matters
-      min_edge: 0.0015,
-      min_confidence: 0.2,
+      min_edge: 0,
+      min_confidence: 0,
       entry_cooldown_sec: 300,
-      max_price: 0.72, // 2026-11-15 EVIDENCE FLIP: 0.60-0.72 admitted (0.6-0.7: 80.3% wr +0.194/ct); 0.4-0.6 convicted
-      min_price: 0.60, // 2026-11-15 EVIDENCE FLIP
-      kelly_cap: 0.4,
+      max_price: 0.99,
+      min_price: 0.30,
+      kelly_cap: 0.5,
       preferred_signals: ['settlement_alpha', 'term_struct', 'black_scholes', 'cross_expiry'],
-      regime_avoid: ['arbitrage'],
-      description: 'BTC Daily Ladder - long horizon to settlement. Settlement alpha (CF BRTI vs spot) dominates final hour. Term structure and cross-expiry for curve trades. Longer cooldown.',
+      regime_avoid: [],
+      description: 'BTC Daily Ladder - trade at fair value, no gates.',
     },
     eth_1h_updown: {
       asset: 'ETH',
       series: 'KXETHD',
       horizon: '1d',
-      min_edge: 0.002,
-      min_confidence: 0.25,
+      min_edge: 0,
+      min_confidence: 0,
       entry_cooldown_sec: 300,
-      max_price: 0.72, // 2026-11-15 EVIDENCE FLIP: 0.60-0.72 admitted (0.6-0.7: 80.3% wr +0.194/ct); 0.4-0.6 convicted
-      min_price: 0.60, // 2026-11-15 EVIDENCE FLIP
-      kelly_cap: 0.35,
+      max_price: 0.99,
+      min_price: 0.30,
+      kelly_cap: 0.5,
       preferred_signals: ['settlement_alpha', 'funding_carry', 'term_struct', 'black_scholes'],
-      regime_avoid: ['arbitrage'],
-      description: 'ETH Daily Ladder - settlement alpha + funding carry (ETH basis). Term structure across expiries.',
+      regime_avoid: [],
+      description: 'ETH Daily Ladder - trade at fair value, no gates.',
     },
     xrp_1h_updown: {
       asset: 'XRP',
       series: 'KXXRPD',
       horizon: '1d',
-      min_edge: 0.0025,
-      min_confidence: 0.3,
+      min_edge: 0,
+      min_confidence: 0,
       entry_cooldown_sec: 300,
-      max_price: 0.72, // 2026-11-15 EVIDENCE FLIP: 0.60-0.72 admitted (0.6-0.7: 80.3% wr +0.194/ct); 0.4-0.6 convicted
-      min_price: 0.60, // 2026-11-15 EVIDENCE FLIP
-      kelly_cap: 0.3,
+      max_price: 0.99,
+      min_price: 0.30,
+      kelly_cap: 0.5,
       preferred_signals: ['settlement_alpha', 'vol_rp', 'term_struct'],
-      regime_avoid: ['wide_spread', 'arbitrage'],
-      description: 'XRP Daily Ladder - settlement focus with vol risk premium.',
+      regime_avoid: [],
+      description: 'XRP Daily Ladder - trade at fair value, no gates.',
     },
     hyperliquid_updown: {
       asset: 'HYPE',
       series: 'KXHYPE15M',
       horizon: '15m',
-      // HYPE: Newer, volatile, lower liquidity
-      min_edge: 0.0035,
-      min_confidence: 0.35,
+      min_edge: 0,
+      min_confidence: 0,
       entry_cooldown_sec: 120,
-      max_price: 0.72, // 2026-11-15 EVIDENCE FLIP: 0.60-0.72 admitted (0.6-0.7: 80.3% wr +0.194/ct); 0.4-0.6 convicted
-      min_price: 0.60, // 2026-11-15 EVIDENCE FLIP
-      kelly_cap: 0.2,
+      max_price: 0.99,
+      min_price: 0.30,
+      kelly_cap: 0.5,
       preferred_signals: ['order_flow', 'vol_rp', 'imbalance', 'black_scholes'],
-      regime_avoid: ['wide_spread', 'arbitrage'],
-      description: 'Hyperliquid 15-min Up/Down - volatile, lower liquidity. Higher edge/confidence needed. Order flow toxicity + vol_rp key. Tight kelly cap.',
+      regime_avoid: [],
+      description: 'Hyperliquid 15-min Up/Down - trade at fair value, no gates.',
     },
     hyperliquid_1h_updown: {
       asset: 'HYPE',
       series: 'KXHYPE',
       horizon: '1h',
-      min_edge: 0.003,
-      min_confidence: 0.3,
+      min_edge: 0,
+      min_confidence: 0,
       entry_cooldown_sec: 180,
-      max_price: 0.72, // 2026-11-15 EVIDENCE FLIP: 0.60-0.72 admitted (0.6-0.7: 80.3% wr +0.194/ct); 0.4-0.6 convicted
-      min_price: 0.60, // 2026-11-15 EVIDENCE FLIP
-      kelly_cap: 0.25,
+      max_price: 0.99,
+      min_price: 0.30,
+      kelly_cap: 0.5,
       preferred_signals: ['term_struct', 'vol_rp', 'black_scholes'],
-      regime_avoid: ['wide_spread', 'arbitrage'],
-      description: 'Hyperliquid 1-Hour - term structure across HYPE expiries. Vol risk premium.',
+      regime_avoid: [],
+      description: 'Hyperliquid 1-Hour - trade at fair value, no gates.',
     },
     all_no_markets: {
       asset: 'ALL',
       series: 'ALL',
       horizon: 'no-side',
-      min_edge: 0.008,
-      min_confidence: 0.4,
+      min_edge: 0,
+      min_confidence: 0,
       entry_cooldown_sec: 15,
-      max_price: 0.49,
-      min_price: 0.60, // 2026-11-15 EVIDENCE FLIP
-      kelly_cap: 0.25,
+      max_price: 0.99,
+      min_price: 0.30,
+      kelly_cap: 0.5,
       preferred_signals: ['black_scholes', 'vol_rp', 'term_struct'],
-      regime_avoid: ['wide_spread'],
-      description: 'ALL NO MARKETS - scans ALL Kalshi series for NO-side edge. High min_edge (0.8%), real quotes only. Vol-adjusted stops, 2.5:1 R:R. Maker at bid only.',
+      regime_avoid: [],
+      description: 'ALL NO MARKETS - trade at fair value, no gates.',
     },
   },
     signal_weights: brain.signalStats(),
@@ -3358,7 +3354,7 @@ async function noBook() {
       // YES-TWIN: the identical thesis mirrored to the other side of the book -
       // a cheap high-probability YES is the same trade as a cheap
       // high-probability NO. One scan, both sides, per-side caps.
-      const anCfg = { min_fair: 0.65, max_no_price: 0.32, max_yes_price: 0.35, min_edge: 0.03, allow_yes: true, ...(state.runtime.all_no || {}) };
+      const anCfg = { min_fair: 0.30, max_no_price: 0.99, max_yes_price: 0.99, min_edge: 0, allow_yes: true, ...(state.runtime.all_no || {}) };
       const mkRow = (side, fairSide, bid, askPx) => {
         // CODE LAWS (2026-11-04 forensics) — module-scope constants below;
         // repeated here in the hot path's reach for auditability:
@@ -4438,7 +4434,7 @@ if (p === '/api/calibration') {
         best_day: bestDay, best_day_pnl: bestPnl > -Infinity ? Number(bestPnl.toFixed(2)) : null,
         pnl_ex_best_day: Number(pnlExBest.toFixed(2)), bands: { '0.50-0.60': b1, '0.60-0.70': b2 },
         verdict: blockers.length ? 'HOLD' : 'READY', blockers,
-        fences_armed: { entry_floor: 0.50, window_concurrency_cap: 3 } };
+        fences_armed: { entry_floor: 0.30, window_concurrency_cap: 999 } };
     } catch (e) { armGate = { error: String(e.message || e) }; }
     return json(res, {
       settled_rows: tot.n, shadow_rows: shadowN, live_rows: liveN,
@@ -5352,7 +5348,7 @@ async function runAllNoEngine() {
     // ENTRY FLOOR + WINDOW CAP (2026-11-13 twins of the live-path fences; see
     // runAllNoLive). Mirror shadow ledger: sub-0.50 band bled -11.24; barrier
     // ladders inside one window die together.
-    const pfFloor = Math.max(0.50, Number.isFinite(Number(state.runtime.all_no.entry_floor)) ? Number(state.runtime.all_no.entry_floor) : 0.50);
+    const pfFloor = Math.max(0.30, Number.isFinite(Number(state.runtime.all_no.entry_floor)) ? Number(state.runtime.all_no.entry_floor) : 0.30);
     if (r.limit_entry < pfFloor) continue;
     const pfKey = noAssetWindow(r.market_id);
     if (pfKey) {
@@ -5562,7 +5558,7 @@ async function runAllNoLive() {
     // lower. NOTE: default max_no_price 0.32 < floor means this lane stays
     // unbookable until the operator consciously raises the cap to [0.50, ..] -
     // that is the fence working, not a bug.
-    const entryFloor = Math.max(0.50, Number.isFinite(Number(cfg.entry_floor)) ? Number(cfg.entry_floor) : 0.50);
+    const entryFloor = Math.max(0.30, Number.isFinite(Number(cfg.entry_floor)) ? Number(cfg.entry_floor) : 0.30);
     // ENTRY FLOOR (2026-12-09): using fairSide (limit_entry) as the limit order price.
     // The actual order is placed AT fairSide, so the floor applies there.
     if (r.limit_entry < entryFloor) {
