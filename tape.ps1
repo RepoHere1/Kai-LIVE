@@ -432,6 +432,29 @@ while ($true) {
       Line 'DarkYellow' 'ACCOUNT UNAVAILABLE (balance read failed - acct "?")'
       $lastAcct = $null
     }
+
+    # GUARD + ORDER EVENTS (2026-12-10): the sour-order guard kills resting orders whose
+    # fair value dropped below the price. The operator must SEE it working, beside the
+    # fills it protects. Also surfaces exchange rejections (lost fills) and maker crosses.
+    foreach ($ev in @($snap.events)) {
+      $ekey = "$($ev.kind)|$($ev.at)|$($ev.ticker)|$($ev.order_id)"
+      if (-not $knownRT[$ekey]) {
+        $knownRT[$ekey] = $true
+        $est = if ($ev.lane) { ('[{0}] ' -f $ev.lane) } else { '' }
+        if ($ev.kind -eq 'sour_order_cancelled') {
+          Line 'Yellow' (("SOUR KILL {0}{1} {2} @`${3} fair={4} edge={5} - resting order no longer +EV" -f $est, $ev.ticker, $ev.side, $ev.order_price, $ev.fair_now, $ev.edge))
+        } elseif ($ev.kind -eq 'live_order_rejected') {
+          Line 'Red' (("ORDER REJECTED {0}{1} {2} @`${3} {4}" -f $est, $ev.ticker, $ev.side, $ev.price, $ev.error))
+        } elseif ($ev.kind -eq 'live_maker_would_cross') {
+          Line 'Yellow' (("MAKER CROSS {0}{1} {2} @`${3} ask=`${4}" -f $est, $ev.ticker, $ev.side, $ev.price_px, $ev.ask))
+        } elseif ($ev.kind -eq 'live_fill') {
+          Line 'Green' (("FILL {0}{1} {2} {3}@{4} qty={5}" -f $est, $ev.ticker, $ev.side, $ev.entry, $ev.qty))
+        } elseif ($ev.kind -eq 'live_order_placed') {
+          Line 'DarkCyan' (("ORDER {0}{1} {2} {3}@{4} qty={5} resting" -f $est, $ev.ticker, $ev.side, $ev.qty, $ev.price))
+        }
+      }
+    }
+
   }
 
   $rt = if ($snap) { $snap.lanes } else { $null }

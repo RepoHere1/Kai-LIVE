@@ -3771,7 +3771,23 @@ function formatTapeLine(kind, obj) {
   if (kind === 'position_close' || kind === 'trade_closed') {
     return `[${h}][${mode}] ${color}${symbol} CLOSED\x1b[0m ${obj.market_id} ${color}pnl=${pnl}\x1b[0m [${obj.strategy}]`;
   }
-  
+
+  // SOUR ORDER GUARD (2026-12-10): a resting order whose fair value dropped below its
+  // price was cancelled before it could fill at a loss. Yellow - no money moved, but
+  // the operator must see the guard working.
+  if (kind === 'sour_order_cancelled') {
+    return `\x1b[33m[${h}][${mode}] SOUR KILL ${obj.ticker} ${obj.side} @${obj.order_price} fair=${obj.fair_now} edge=${obj.edge}\x1b[0m [${obj.lane}]`;
+  }
+
+  // ORDER REJECTED / WOULD CROSS (2026-12-10): the exchange refused an entry. These
+  // are lost fills - the operator sees why a candidate never became a position.
+  if (kind === 'live_order_rejected') {
+    return `\x1b[31m[${h}][${mode}] ORDER REJECTED ${obj.ticker} ${obj.side} @${obj.price} ${obj.error}\x1b[0m [${obj.lane}]`;
+  }
+  if (kind === 'live_maker_would_cross') {
+    return `\x1b[33m[${h}][${mode}] MAKER CROSS ${obj.ticker} ${obj.side} @${obj.price_px} ask=${obj.ask}\x1b[0m [${obj.lane}]`;
+  }
+
   return null;  // other kinds don't get tape formatting
 }
 function log(kind, obj) {
@@ -4351,6 +4367,19 @@ if (p === '/api/calibration') {
       },
       // THE UNION - the ledger the LIVE dashboard headlines and the tape must print.
       union,
+      // GUARD + ORDER EVENTS (2026-12-10): the tape must show the sour-order guard
+      // working and every exchange rejection. Parsed from the log ring buffer - the
+      // same lines formatTapeLine prints on the server console, now on the wire.
+      events: (state.logs || [])
+        .slice(0, 400)
+        .map(l => { try { return JSON.parse(l); } catch (e) { return null; } })
+        .filter(Boolean)
+        .filter(l => ['sour_order_cancelled', 'live_order_rejected', 'live_maker_would_cross',
+                      'live_order_placed', 'live_fill', 'live_order_cancel_sent'].includes(l.kind))
+        .slice(0, 60),
+      resting_orders: ((state.live && state.live.orders) || [])
+        .filter(o => o && o.kind === 'entry' && (o.status === 'resting' || o.status === 'pending'))
+        .map(o => ({ ticker: o.ticker, side: o.side, price: o.price, qty: o.qty, placed_at: o.placed_at, lane: o.lane })),
     });
   }
   
