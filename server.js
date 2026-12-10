@@ -2028,6 +2028,7 @@ async function reconcilePositions() {
   if (adoptBusy) return 0;
   adoptBusy = true;
   let adopted = 0;
+  let restored = 0;     // OWN-ORDER RECOVERY (2026-12-09): positions that are ours but lost in a reboot
   try {
     const v = await getLivePortfolio();
     const px = (v && v.positions) || [];
@@ -2058,31 +2059,53 @@ async function reconcilePositions() {
       } catch (e) { /* still adopt: an untracked position is worse than an unknown close_time */ }
       const entry = Number(x.entry_price) || 0;
       const qty = Number(x.quantity) || 1;
+      // OWN-ORDER RECOVERY (2026-12-09). "Adopted" used to mean "the exchange has a position this
+      // engine has no row for" - and after a reboot that included THIS ENGINE'S OWN fills, because
+      // state.live.positions did not survive the reboot while state.live.orders did. Measured live:
+      // 12 positions from yesterday's own 104 done orders were re-adopted as 'adopted' (i.e. foreign)
+      // after a reboot, polluting the signal so the sentinel could not tell a real foreign trade from
+      // "lost in a reboot". Before adopting, look for a matching DONE entry order in this engine's
+      // own book: if one exists, this is ours - restore it as 'live' with its real order_id, not
+      // 'adopted'. A position with no matching order is the only thing that is genuinely foreign.
+      const ownOrder = ((state.live && state.live.orders) || []).find(o => o && o.status === 'done' &&
+        o.kind === 'entry' &&
+        String(o.ticker || o.market_id) === String(x.market_id) &&
+        String(o.side || '').toUpperCase() === String(x.side).toUpperCase());
+      const isOwn = !!ownOrder;
       state.live.positions.push({
-        id: String(x.market_id) + '|' + String(x.side).toUpperCase(), order_id: null,
+        id: String(x.market_id) + '|' + String(x.side).toUpperCase(),
+        order_id: isOwn ? String(ownOrder.id || ownOrder.order_id || null) : null,
         market_id: String(x.market_id), title: (q && q.title) || String(x.market_id),
         series: (q && q.series) || series, strategy: laneName || 'adopted',
         side: String(x.side).toUpperCase(), fair_at_entry: null, edge_at_entry: null,
         sigma_per_sec: null, strike: q ? q.strike : null,
         horizon: lane ? lane.horizon : null, spot: null,
         opened: new Date().toISOString(), close_time: q ? q.close_time : null,
-        source: 'adopted', host: 'reconcile', bid_at_entry: null, ask_at_entry: null,
+        source: isOwn ? 'live' : 'adopted', host: isOwn ? 'reconcile-live' : 'reconcile',
+        bid_at_entry: null, ask_at_entry: null,
         entry_price: entry, stop_loss: null, take_profit: null, mark: entry,
         qty, cost: Number((entry * qty).toFixed(2)), fees: Number(x.fees) || 0,
         exit_inflight: false, quote: q || null,
       });
       have.add(key);
-      adopted++;
-      log('position_adopted', { market_id: x.market_id, side: x.side, qty, entry, lane: laneName || 'adopted', close_time: q ? q.close_time : null });
+      if (isOwn) {
+        restored++;
+        log('position_restored_live', { market_id: x.market_id, side: x.side, qty, entry, order_id: ownOrder && (ownOrder.id || ownOrder.order_id), lane: laneName || 'adopted', close_time: q ? q.close_time : null, note: 'own order found in state.live.orders - this is ours, lost in a reboot, not foreign' });
+      } else {
+        adopted++;
+        log('position_adopted', { market_id: x.market_id, side: x.side, qty, entry, lane: laneName || 'adopted', close_time: q ? q.close_time : null, note: 'no matching engine order - genuinely foreign' });
+      }
     }
-    if (adopted) { console.log('[reconcile] adopted ' + adopted + ' untracked exchange position(s)'); save(); }
-    // FOREIGN ACCOUNT SENTINEL (2026-12-09). Every position adopted here is one THIS BOOK DID NOT
-    // PLACE - which is exactly the operator's complaint: the phone showed wins the tape knew nothing
-    // about. Adoption used to be a quiet log line, so another machine's trading was invisible. It is
-    // now named out loud, with the remedy, because the only absolute fix is Kalshi-side (revoke that
-    // machine's API key). See account_lock.js.
+    if (adopted || restored) {
+      console.log('[reconcile] adopted ' + adopted + ' foreign + restored ' + restored + ' own (lost in reboot)');
+      save();
+    }
+    // FOREIGN ACCOUNT SENTINEL (2026-12-09). With OWN-ORDER RECOVERY above, a position is only counted
+    // here if it has NO matching order in this engine's book - i.e. genuinely foreign (another machine
+    // or a manual trade on kalshi.com). Positions we placed ourselves but lost in a reboot are now
+    // restored as source='live' and do NOT trip this alarm. See account_lock.js.
     if (adopted) {
-      const foreign = (state.live.positions || []).filter(p => p && (p.source === 'adopted' || p.host === 'reconcile'));
+      const foreign = (state.live.positions || []).filter(p => p && p.source === 'adopted');
       const res = ACCOUNT_LOCK.classifyForeign(state.live.positions || [], px);
       const line = ACCOUNT_LOCK.sentinelLine(res, new Date().toISOString());
       if (line) {
@@ -2090,7 +2113,7 @@ async function reconcilePositions() {
         log('foreign_account_activity', {
           count: res.foreignCount, lanes_affected: foreign.length,
           markets: res.foreign.slice(0, 10).map(f => f.market_id + '|' + f.side),
-          remedy: 'revoke the other machine Kalshi API key; this book adopted what it did not place',
+          remedy: 'genuinely foreign - no matching engine order. Manual trade on kalshi.com or another client on this account.',
         });
       }
     }
