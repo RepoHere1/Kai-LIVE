@@ -2540,7 +2540,8 @@ async function engineTick() {
     const yesFloor = (String(side).toUpperCase() === 'YES')
       ? Math.max(0, Number(state.runtime.yes_min_edge) || 0)
       : 0;
-    const minEdge = Math.max(Number(lc.min_edge ?? state.runtime.min_edge) || 0, yesFloor);
+    // RUNTIME TAKES PRECEDENCE (2026-12-09): state.runtime.min_edge overrides stale lane_configs.
+    const minEdge = Math.max(Number(state.runtime.min_edge ?? lc.min_edge) || 0, yesFloor);
     if (result.edge < minEdge) { ls.skips++; ls.last_skip = 'no edge (' + result.edge.toFixed(4) + ' < ' + minEdge + ')'; continue; }
     
     // Lane-specific confidence threshold (DRY: looser for analysis)
