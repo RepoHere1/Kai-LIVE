@@ -444,11 +444,11 @@ while ($true) {
         if ($ev.kind -eq 'sour_order_cancelled') {
           Line 'Yellow' (("SOUR KILL {0}{1} {2} @`${3} fair={4} edge={5} - resting order no longer +EV" -f $est, $ev.ticker, $ev.side, $ev.order_price, $ev.fair_now, $ev.edge))
         } elseif ($ev.kind -eq 'live_order_rejected') {
-          Line 'Red' (("ORDER REJECTED {0}{1} {2} @`${3} {4}" -f $est, $ev.ticker, $ev.side, $ev.price, $ev.error))
+          Line 'Yellow' (("ORDER REJECTED {0}{1} {2} @`${3} {4}" -f $est, $ev.ticker, $ev.side, $ev.price, $ev.error))
         } elseif ($ev.kind -eq 'live_maker_would_cross') {
           Line 'Yellow' (("MAKER CROSS {0}{1} {2} @`${3} ask=`${4}" -f $est, $ev.ticker, $ev.side, $ev.price_px, $ev.ask))
         } elseif ($ev.kind -eq 'live_fill') {
-          Line 'Green' (("FILL {0}{1} {2} {3}@{4} qty={5}" -f $est, $ev.ticker, $ev.side, $ev.entry, $ev.qty))
+          Line 'Cyan' (("FILL {0}{1} {2} {3}@{4} qty={5}" -f $est, $ev.ticker, $ev.side, $ev.entry, $ev.qty))
         } elseif ($ev.kind -eq 'live_order_placed') {
           Line 'DarkCyan' (("ORDER {0}{1} {2} {3}@{4} qty={5} resting" -f $est, $ev.ticker, $ev.side, $ev.qty, $ev.price))
         }

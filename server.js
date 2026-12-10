@@ -3781,8 +3781,10 @@ function formatTapeLine(kind, obj) {
 
   // ORDER REJECTED / WOULD CROSS (2026-12-10): the exchange refused an entry. These
   // are lost fills - the operator sees why a candidate never became a position.
+  // COLOR LAW (2026-12-10): RED/GREEN are reserved for REAL CASH losses/wins only.
+  // A rejection is a warning -> YELLOW.
   if (kind === 'live_order_rejected') {
-    return `\x1b[31m[${h}][${mode}] ORDER REJECTED ${obj.ticker} ${obj.side} @${obj.price} ${obj.error}\x1b[0m [${obj.lane}]`;
+    return `\x1b[33m[${h}][${mode}] ORDER REJECTED ${obj.ticker} ${obj.side} @${obj.price} ${obj.error}\x1b[0m [${obj.lane}]`;
   }
   if (kind === 'live_maker_would_cross') {
     return `\x1b[33m[${h}][${mode}] MAKER CROSS ${obj.ticker} ${obj.side} @${obj.price_px} ask=${obj.ask}\x1b[0m [${obj.lane}]`;
