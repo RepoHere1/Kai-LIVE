@@ -4034,6 +4034,7 @@ async function handle(req, res) {
     // source and age, or an honest null with the error.
     return json(res, { ok: true, safe_mode: !!state.safe_mode, state_source: state.state_source || 'primary', boots: state.boot_count || 0, pid: process.pid, loop_lag_ms_max: LOOP_LAG_MAX,
       mode: state.mode, uptime_sec: Math.round((Date.now() - new Date(state.booted_at).getTime()) / 1000),
+      boot_code: state.boot_code || null,   // BOOT CODE STAMP (2026-12-11): which law versions this process loaded
       // TAPE BLOCK (operator order 2026-11-05): the watchdog heartbeat prints
       // this so the tape shows vaccine + shard + gate + memory state every
       // minute. All in-memory, zero awaits — health stays fast.
