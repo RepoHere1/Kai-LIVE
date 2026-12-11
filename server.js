@@ -3795,21 +3795,21 @@ function formatTapeLine(kind, obj) {
   }
 
   // SOUR ORDER GUARD (2026-12-10): a resting order whose fair value dropped below its
-  // price was cancelled before it could fill at a loss. Yellow - no money moved, but
-  // the operator must see the guard working.
+  // price was cancelled before it could fill at a loss. Magenta (operator order 2026-12-10:
+  // yellow annoys) - no money moved, but the operator must see the guard working.
   if (kind === 'sour_order_cancelled') {
-    return `\x1b[38;5;136m[${h}][${mode}] SOUR KILL ${obj.ticker} ${obj.side} @${obj.order_price} fair=${obj.fair_now} edge=${obj.edge}\x1b[0m [${obj.lane}]`;
+    return `\x1b[38;5;213m[${h}][${mode}] SOUR KILL ${obj.ticker} ${obj.side} @${obj.order_price} fair=${obj.fair_now} edge=${obj.edge}\x1b[0m [${obj.lane}]`;
   }
 
   // ORDER REJECTED / WOULD CROSS (2026-12-10): the exchange refused an entry. These
   // are lost fills - the operator sees why a candidate never became a position.
   // COLOR LAW (2026-12-10): RED/GREEN are reserved for REAL CASH losses/wins only.
-  // A rejection is a warning -> YELLOW.
+  // A rejection is a warning -> MAGENTA (was Yellow; operator order 2026-12-10).
   if (kind === 'live_order_rejected') {
-    return `\x1b[33m[${h}][${mode}] ORDER REJECTED ${obj.ticker} ${obj.side} @${obj.price} ${obj.error}\x1b[0m [${obj.lane}]`;
+    return `\x1b[38;5;213m[${h}][${mode}] ORDER REJECTED ${obj.ticker} ${obj.side} @${obj.price} ${obj.error}\x1b[0m [${obj.lane}]`;
   }
   if (kind === 'live_maker_would_cross') {
-    return `\x1b[33m[${h}][${mode}] MAKER CROSS ${obj.ticker} ${obj.side} @${obj.price_px} ask=${obj.ask}\x1b[0m [${obj.lane}]`;
+    return `\x1b[38;5;213m[${h}][${mode}] MAKER CROSS ${obj.ticker} ${obj.side} @${obj.price_px} ask=${obj.ask}\x1b[0m [${obj.lane}]`;
   }
 
   return null;  // other kinds don't get tape formatting

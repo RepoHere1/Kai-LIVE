@@ -1,4 +1,4 @@
-# KAI TAPE (LIVE book) - event-driven terminal feed. The live screen is
+﻿# KAI TAPE (LIVE book) - event-driven terminal feed. The live screen is
 # chronological TRADES of every kind - book ENTER/CLOSE, LANE CLOSE, BAL,
 # SHADOW opens/settles - plus operational truth (SERVER DOWN/SLOW/RESTARTED).
 # The periodic status lines (VACCINE/DETECTIVE/BACKTEST/PULSE) bunch into
@@ -34,8 +34,8 @@ function Test-Booting {
 
 # WIN COLOR LAW (operator order 2026-12-07): GREEN belongs to LIVE MONEY ONLY - book CLOSE and
 # LANE CLOSE - plus the balance delta (a balance move IS money). NOTHING ELSE may print green or
-# red: diagnostics (VACCINE, BACKTEST, DETECTIVE, hourly status) use Cyan / DarkCyan / DarkYellow,
-# and warnings use Yellow. A settled SHADOW never prints green (it is paper): shadow WIN = DarkGray,
+# red: diagnostics (VACCINE, BACKTEST, DETECTIVE, hourly status) use Cyan / DarkCyan / Magenta,
+# and warnings use Magenta (2026-12-10: yellow annoys the operator). A settled SHADOW never prints green (it is paper): shadow WIN = DarkGray,
 # shadow LOSS = Gray (2026-12-07: "shadow loss needs a color not red" - RED is reserved for money
 # actually lost), always with the word SHADOW in the text. Supersedes the 2026-11-11 rule that
 # painted every win green and made paper indistinguishable from a real fill.
@@ -413,7 +413,7 @@ while ($true) {
       $lastBal = $bal
       $balKnown = $true
     } elseif ($balKnown) {
-      Line 'DarkYellow' 'BALANCE UNAVAILABLE (balance read failed - showing "?", NOT $0.00)'
+      Line 'Magenta' 'BALANCE UNAVAILABLE (balance read failed - showing "?", NOT $0.00)'
       $balKnown = $false
     }
     if ($null -ne $nb.book.pnl) { $lastPnl = [double]$nb.book.pnl }
@@ -429,7 +429,7 @@ while ($true) {
       }
       $lastAcct = $acct
     } elseif ($lastAcct -ne $null) {
-      Line 'DarkYellow' 'ACCOUNT UNAVAILABLE (balance read failed - acct "?")'
+      Line 'Magenta' 'ACCOUNT UNAVAILABLE (balance read failed - acct "?")'
       $lastAcct = $null
     }
 
@@ -442,11 +442,11 @@ while ($true) {
         $knownRT[$ekey] = $true
         $est = if ($ev.lane) { ('[{0}] ' -f $ev.lane) } else { '' }
         if ($ev.kind -eq 'sour_order_cancelled') {
-          Line 'DarkYellow' (("SOUR KILL {0}{1} {2} @`${3} fair={4} edge={5} - resting order no longer +EV" -f $est, $ev.ticker, $ev.side, $ev.order_price, $ev.fair_now, $ev.edge))
+          Line 'Magenta' (("SOUR KILL {0}{1} {2} @`${3} fair={4} edge={5} - resting order no longer +EV" -f $est, $ev.ticker, $ev.side, $ev.order_price, $ev.fair_now, $ev.edge))
         } elseif ($ev.kind -eq 'live_order_rejected') {
-          Line 'DarkYellow' (("ORDER REJECTED {0}{1} {2} @`${3} {4}" -f $est, $ev.ticker, $ev.side, $ev.price, $ev.error))
+          Line 'Magenta' (("ORDER REJECTED {0}{1} {2} @`${3} {4}" -f $est, $ev.ticker, $ev.side, $ev.price, $ev.error))
         } elseif ($ev.kind -eq 'live_maker_would_cross') {
-          Line 'DarkYellow' (("MAKER CROSS {0}{1} {2} @`${3} ask=`${4}" -f $est, $ev.ticker, $ev.side, $ev.price_px, $ev.ask))
+          Line 'Magenta' (("MAKER CROSS {0}{1} {2} @`${3} ask=`${4}" -f $est, $ev.ticker, $ev.side, $ev.price_px, $ev.ask))
         } elseif ($ev.kind -eq 'live_fill') {
           Line 'Cyan' (("FILL {0}{1} {2} {3}@{4} qty={5}" -f $est, $ev.ticker, $ev.side, $ev.entry, $ev.qty))
         } elseif ($ev.kind -eq 'live_order_placed') {
@@ -527,15 +527,15 @@ while ($true) {
           Line 'DarkGray' 'SERVER PARKED (port refused, on purpose) - watchdog is asleep; C:\kai-rename\unpark.ps1 to wake it'
         } else {
           if (Test-Booting) {
-            Line 'DarkYellow' 'SERVER STARTING (port not bound yet, process alive) - booting, NOT down'
+            Line 'Magenta' 'SERVER STARTING (port not bound yet, process alive) - booting, NOT down'
           } else {
             Line 'Magenta' 'SERVER DOWN (port refused) - watchdog should restore within 60s'
           }
         }
       } elseif ($script:lastHttpErr -match '429') {
-        Line 'DarkYellow' 'CLIENT THROTTLED (HTTP 429) - the SERVER is up; this poll was rate-limited'
+        Line 'Magenta' 'CLIENT THROTTLED (HTTP 429) - the SERVER is up; this poll was rate-limited'
       } else {
-        Line 'DarkYellow' ('SERVER SLOW (' + $script:lastHttpErr + ') - port listening, retrying next pass')
+        Line 'Magenta' ('SERVER SLOW (' + $script:lastHttpErr + ') - port listening, retrying next pass')
       }
       $script:snapFail = 0
       $lastUptime = -1
@@ -568,7 +568,7 @@ while ($true) {
       $okBk = @($warm | Where-Object { $_.status -ne 'overstated' })
       $worst = $null
       foreach ($bkt in $warm) { if ($null -eq $worst -or [double]$bkt.bias -gt [double]$worst.bias) { $worst = $bkt } }
-      $vcol = if ($warm.Count -eq 0) { 'DarkYellow' } elseif ($over.Count -gt $okBk.Count) { 'DarkYellow' } else { 'DarkCyan' }
+      $vcol = if ($warm.Count -eq 0) { 'Magenta' } elseif ($over.Count -gt $okBk.Count) { 'Magenta' } else { 'DarkCyan' }
       $wtxt = 'no warm buckets (n>=20) yet'
       if ($worst) { $wtxt = ("worst {0}: model {1} real {2} (n={3})" -f $worst.bucket, [Math]::Round([double]$worst.center,2), [Math]::Round([double]$worst.realized,2), $worst.n) }
       HourLine $vcol ("VACCINE {0} warm buckets | {1} overstated / {2} ok | {3} | shadows {4} pending" -f $warm.Count, $over.Count, $okBk.Count, $wtxt, $(if ($null -ne $cal.pending_shadows_n) { $cal.pending_shadows_n } elseif ($null -ne $cal.pending_shadows -and $cal.pending_shadows -isnot [array]) { $cal.pending_shadows } else { 0 }))
@@ -588,7 +588,7 @@ while ($true) {
       $dtop = @($dtv.discovered)[0]
       $srcOk = 0
       if ($dtv.sources) { foreach ($sp in $dtv.sources.PSObject.Properties) { if ($sp.Value.ok) { $srcOk++ } } }
-      $dcol = if ($dtop -and [double]$dtop.edge_per_contract -gt 0) { 'DarkYellow' } else { 'DarkCyan' }
+      $dcol = if ($dtop -and [double]$dtop.edge_per_contract -gt 0) { 'Magenta' } else { 'DarkCyan' }
       HourLine $dcol ("DETECTIVE {0} edges | {1} | sources ok {2}/4" -f @($dtv.discovered).Count, $(if ($dtop) { "{0} {1} edge={2}/ct n={3}" -f $dtop.source, $dtop.rule, $dtop.edge_per_contract, $dtop.n_test } else { 'no confirmed edge yet (mining)' }), $srcOk)
     }
 
@@ -602,7 +602,7 @@ while ($true) {
       $vcount = @($bt.strategies | Group-Object verdict | ForEach-Object { "$($_.Name) $($_.Count)" }) -join ' | '
       $provenN = @($bt.strategies | Where-Object { $_.verdict -eq 'PROVEN' }).Count
       # DIAGNOSTIC, not money: DarkCyan, never Green (see the WIN COLOR LAW at the top).
-      $bcol = if ($provenN -gt 0) { 'Cyan' } else { 'DarkYellow' }
+      $bcol = if ($provenN -gt 0) { 'Cyan' } else { 'Magenta' }
       HourLine $bcol ("BACKTEST {0} ({1}d, {2} strategies) | {3}" -f $bt.generated_at, $bt.window.days, @($bt.strategies).Count, $vcount)
     }
     $btLog = Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'Kai-Mirror') 'backtest_progress.log'
