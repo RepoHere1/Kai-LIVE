@@ -17,13 +17,15 @@ const assert = require('assert');
 const law = require('./edge_law');
 
 // --- the corridor, both ends, on an UNKNOWN lane (CORE, not a lane's own DNA) ---------------
-// UPDATED 2026-12-08: 0.65-0.80 is now the GLOBAL DEAD ZONE (n=87, 67.8% win, still -0.038 c/ct),
-// so the prices that used to pass here now split either side of it.
+// UPDATED 2026-12-10: the GLOBAL DEAD ZONE 0.65-0.80 was REMOVED on 2026-12-09 ("the dead zone
+// was blocking profitable trades") and the live ledger backs the removal: xrp_1h NO 0.70-0.80
+// is 93-100% win (+$4.03 n=20) and it was the corridor that refused it. What still refuses
+// money-losers inside the corridor is the per-lane DNA (skips, side bans), not a global wall.
 assert.strictEqual(law.check('generic', 'NO', 0.62).ok, true, '0.62 NO is inside the corridor');
-assert.strictEqual(law.check('generic', 'YES', 0.64).ok, true, '0.64 YES is just under the dead zone');
-assert.strictEqual(law.check('generic', 'YES', 0.68).ok, false, '0.68 YES is inside the global dead zone');
-assert.strictEqual(law.check('generic', 'NO', 0.71).ok, false, '0.71 NO is inside the global dead zone');
-assert.strictEqual(law.check('generic', 'NO', 0.85).ok, true, '0.85 NO is above the dead zone');
+assert.strictEqual(law.check('generic', 'YES', 0.64).ok, true, '0.64 YES is inside the corridor');
+assert.strictEqual(law.check('generic', 'YES', 0.68).ok, true, '0.68 YES is inside the corridor');
+assert.strictEqual(law.check('generic', 'NO', 0.71).ok, true, '0.71 NO is inside the corridor');
+assert.strictEqual(law.check('generic', 'NO', 0.85).ok, true, '0.85 NO is inside the corridor');
 // certainty is inside the corridor too - its leak was SIZE, not price (qty cap asserted below)
 assert.strictEqual(law.check('certainty', 'NO', 0.82).ok, true, 'certainty 0.82 is inside the corridor');
 assert.strictEqual(law.check('certainty', 'YES', 0.95).ok, true, 'certainty 0.95 is inside the corridor');
@@ -39,11 +41,12 @@ assert.strictEqual(law.check('generic', 'YES', 0.15).ok, false, '0.15 is no long
 assert.strictEqual(law.check('generic', 'YES', 0.14).ok, false, '0.14 is below the floor');
 assert.strictEqual(law.check('generic', 'NO', 0.99).ok, true, '0.99 is the top of the corridor');
 assert.strictEqual(law.check('generic', 'NO', 1.00).ok, false, '1.00 is out of the corridor');
-// ...and the GLOBAL DEAD ZONE 0.65-0.80, which wins 67.8% and still loses money.
-assert.strictEqual(law.check('generic', 'NO', 0.65).ok, false, '0.65 opens the global dead zone');
-assert.strictEqual(law.check('generic', 'NO', 0.70).ok, false, '0.70 is inside the global dead zone');
-assert.strictEqual(law.check('generic', 'NO', 0.79).ok, false, '0.79 is inside the global dead zone');
-assert.strictEqual(law.check('generic', 'NO', 0.80).ok, true, '0.80 is out of the dead zone and buys again');
+// ...and the GLOBAL DEAD ZONE is GONE (removed 2026-12-09, proven on the ledger since: the
+// 0.70+ NO winners it was blocking are exactly where xrp_1h makes its money).
+assert.strictEqual(law.check('generic', 'NO', 0.65).ok, true, '0.65 opens no dead zone any more');
+assert.strictEqual(law.check('generic', 'NO', 0.70).ok, true, '0.70 NO is inside the corridor');
+assert.strictEqual(law.check('generic', 'NO', 0.79).ok, true, '0.79 NO is inside the corridor');
+assert.strictEqual(law.check('generic', 'NO', 0.80).ok, true, '0.80 NO is inside the corridor');
 
 // --- the floor (penny tickets) ---------------------------------------------
 assert.strictEqual(law.check('generic', 'YES', 0.03).ok, false, '0.03 must be refused');
@@ -65,15 +68,29 @@ assert.strictEqual(law.check('hyperliquid_updown', 'NO', 0.52).ok, false, 'hyper
 assert.strictEqual(law.check('hyperliquid_updown', 'NO', 0.48).ok, true, 'hyperliquid 0.48 pays (+13.1 c/ct)');
 assert.strictEqual(law.check('hyperliquid_updown', 'NO', 0.62).ok, true, 'hyperliquid 0.62 pays (+7.4 c/ct)');
 
+// --- xrp_1h_updown: SIDE-SCOPED dead zone (2026-12-10) ----------------------
+// The NO side's 0.35-0.60 middle is a 7-day dead zone on the LIVE ledger: 48 trades, ~7%
+// win, -$25.42 (0.35-0.40: n=17 0.0%; 0.50-0.55: n=16 18.8%; 0.55-0.60: n=26 3.8%).
+// The same prices stay OPEN to YES (YES 0.55: n=15, 100% win, +$6.45) and the lane's NO
+// money is at 0.70+ (n=20, 93-100% win) — so this is skip_no, never a side ban.
+// Pre-registered as gateadj experiment xrp1h-no-deadzone-2026-12-10.
+assert.strictEqual(law.check('xrp_1h_updown', 'NO', 0.50).ok, false, 'xrp_1h NO 0.50 is its measured dead zone');
+assert.strictEqual(law.check('xrp_1h_updown', 'NO', 0.37).ok, false, 'xrp_1h NO 0.37 is its measured dead zone');
+assert.strictEqual(law.check('xrp_1h_updown', 'NO', 0.59).ok, false, 'xrp_1h NO 0.59 is the dead zone top edge');
+assert.strictEqual(law.check('xrp_1h_updown', 'NO', 0.61).ok, true, 'xrp_1h NO 0.61 exits the dead zone');
+assert.strictEqual(law.check('xrp_1h_updown', 'NO', 0.34).ok, true, 'xrp_1h NO 0.34 is below the dead zone');
+assert.strictEqual(law.check('xrp_1h_updown', 'NO', 0.72).ok, true, 'xrp_1h NO 0.72 is where the lane pays (93-100% wr)');
+assert.strictEqual(law.check('xrp_1h_updown', 'YES', 0.55).ok, true, 'xrp_1h YES 0.55 stays open (n=15, 100% wr)');
+
 // --- NOT retired any more: these two lanes lost to HOURS, not to strategy -----
 // maker_harvester: -$24.11 overall, but +$16 once its losing hours are masked and
 // every band it uses is positive there. lottery: -$43.74 -> +$52 the same way.
 const mk = law.check('maker_harvester', 'NO', 0.45);
 assert.strictEqual(mk.ok, true, 'maker_harvester may trade 0.45 again');
 assert.strictEqual(law.check('maker_harvester', 'NO', 0.30).ok, false, 'maker_harvester floor 0.35');
-// lottery's 0.70-0.80 band now sits entirely inside the GLOBAL DEAD ZONE, so the lane cannot trade
-// there regardless of its own band. It was already disabled; this makes the reason structural.
-assert.strictEqual(law.check('lottery', 'NO', 0.75).ok, false, 'lottery 0.75 is inside the global dead zone');
+// lottery's 0.70-0.80 band is inside the corridor now: the global dead zone that used to
+// swallow it was removed on 2026-12-09, so the lane trades its own band again.
+assert.strictEqual(law.check('lottery', 'NO', 0.75).ok, true, 'lottery 0.75 is inside its own 0.70-0.80 band');
 assert.strictEqual(law.check('lottery', 'NO', 0.90).ok, false, 'lottery 0.90 no longer in its paying band');
 // their hours are the fix, and they are lane-specific
 // --- NO HOUR IS EVER BLOCKED (operator order 2026-12-08, twice) ---------------
@@ -98,7 +115,7 @@ assert.strictEqual(law.hourBlockedFor('certainty', 4), false, 'certainty not mas
 
 // --- an unknown strategy inherits the corridor (no silent exemption) --------
 assert.strictEqual(law.check('brand_new_lane', 'NO', 0.55).ok, true, 'unknown lanes inherit the corridor');
-assert.strictEqual(law.check('brand_new_lane', 'NO', 0.70).ok, false, 'unknown lanes cannot inherit the global dead zone');
+assert.strictEqual(law.check('brand_new_lane', 'NO', 0.70).ok, true, 'unknown lanes inherit the corridor at 0.70 (no global dead zone)');
 assert.strictEqual(law.check('brand_new_lane', 'NO', 0.40).ok, true, 'unknown lanes can trade cheap');
 assert.strictEqual(law.check('brand_new_lane', 'NO', 1.00).ok, false, 'unknown lanes are still bounded above');
 
@@ -116,7 +133,7 @@ assert.strictEqual(law.paysAt(0.70, 0.55).ok, false, '55% at 0.70 does not pay')
 assert.strictEqual(law.paysAt(0.40, 0.55).ok, true, '55% at 0.40 pays');
 
 // --- edge floors -----------------------------------------------------------
-assert.strictEqual(law.minEdgeFor('all_no_markets'), 0.05, 'all_no floor');
+assert.strictEqual(law.minEdgeFor('all_no_markets'), 0.02, 'all_no floor (lowered 2026-12-09)');
 assert.strictEqual(law.minEdgeFor('btc_updown'), law.DEFAULT_EDGE_FLOOR, 'default floor');
 
 // --- per-lane DNA: sides, dead zones, hours, qty caps ----------------------

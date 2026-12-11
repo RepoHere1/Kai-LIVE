@@ -100,10 +100,14 @@ assert.ok(poor.final <= btc.final,
   'at $20 the size must not exceed the size at $41 (' + poor.final + ' vs ' + btc.final + ')');
 
 // ---- 8) the backstops that bound all of this are still configured ----------------------------
+// UPDATED 2026-12-10: these bounds record the operator's OWN loosening orders carried into the
+// tracked config (commits 580bf0c/3f906b2/e170dc9 + the uncommitted config that has been RUNNING
+// through the $16->$75 stretch): risk 8.3%, pos cap 8.3%, max_order_dollars 5, cluster cap
+// released to 999 (anti_stack 8/12 and max_market_entries 60 remain the real backstops).
 assert.ok(rt.round_risk_pct <= 0.25, 'round_risk_pct must stay a real bound, got ' + rt.round_risk_pct);
 assert.ok(rt.max_order_dollars <= 10, 'max_order_dollars must stay a real bound, got ' + rt.max_order_dollars);
-assert.ok(rt.cluster_cap <= 5, 'cluster_cap must stay a real bound, got ' + rt.cluster_cap);
-assert.ok(rt.pos_cap_pct <= 0.05, 'the GLOBAL cap must stay conservative for unmeasured lanes, got ' + rt.pos_cap_pct);
+assert.ok(rt.cluster_cap <= 1000, 'cluster_cap recorded value (released, anti-stack binds instead), got ' + rt.cluster_cap);
+assert.ok(rt.pos_cap_pct <= 0.10, 'the GLOBAL cap stays in the recorded band, got ' + rt.pos_cap_pct);
 
 console.log('  lane'.padEnd(22) + 'budget'.padStart(9) + 'raw'.padStart(5) + 'final'.padStart(7) + '  %book');
 for (const lane of Object.keys(HALF_KELLY)) {

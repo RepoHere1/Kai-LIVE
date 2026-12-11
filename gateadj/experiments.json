@@ -152,5 +152,25 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "xrp1h-no-deadzone-2026-12-10",
+    "opened_at": "2026-12-11T03:00:42.908Z",
+    "registered_at": "2026-12-11T03:00:42.953Z",
+    "hypothesis": "Refusing NO buys at 0.35-0.60 on xrp_1h_updown (7d: 48 trades, ~7% wr, -25.42 USD) stops the bleed; the lane's own NO 0.70+ (93-100% wr) and YES 0.55 cohorts are preserved",
+    "expect": "up",
+    "knobs": {
+      "edge_law.BAND_OVERRIDES.xrp_1h_updown.skip_no": "[[0.35"
+    },
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1135,
+      "cpt": 0.03281329023297772,
+      "wr": 55.50660792951542,
+      "t": 2.286223127618862
+    },
+    "status": "open",
+    "evals": []
   }
 ]

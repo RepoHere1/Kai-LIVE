@@ -177,6 +177,22 @@ function check(strategy, side, price) {
       }
     }
   }
+  // SIDE-SCOPED SKIP ZONES (2026-12-10). A price band can be a dead zone for ONE side
+  // while the other side PAYS there — refusing both sides would throw away real money.
+  // First case, measured on the LIVE settled ledger, xrp_1h_updown NO side,
+  // 7 days (2026-12-03..10): 0.35-0.40 n=17 0.0% -$5.99; 0.45-0.50 n=3 33% -$0.39;
+  // 0.50-0.55 n=16 18.8% -$5.31; 0.55-0.60 n=26 3.8% -$14.32 => 48 trades, -$25.42,
+  // ~7% win rate. The SAME bands on the NO side at 0.70+ win 93-100% (+$4.03), and
+  // YES at 0.55 is n=15, 100% win, +$6.45 — so this is a skip, never a side ban.
+  const sideKey = String(side || '').toUpperCase() === 'NO' ? 'skip_no'
+                : String(side || '').toUpperCase() === 'YES' ? 'skip_yes' : null;
+  if (sideKey && band[sideKey]) {
+    for (const [lo, hi] of band[sideKey]) {
+      if (px >= lo && px < hi) {
+        return { ok: false, band, reason: 'edge_law: ' + px.toFixed(2) + ' is in ' + strategy + "'s measured " + sideKey.replace('skip_', '').toUpperCase() + " dead zone " + lo.toFixed(2) + '-' + hi.toFixed(2) };
+      }
+    }
+  }
   if (px < band.min) {
     return {
       ok: false, band,
@@ -242,6 +258,18 @@ const BAND_OVERRIDES = Object.freeze({
   btc_updown: Object.freeze({ min: 0.15, max: 0.99 }),
   eth_updown: Object.freeze({ min: 0.15, max: 0.99, sides: Object.freeze(['NO']) }),
   xrp_updown: Object.freeze({ min: 0.15, max: 0.99, skip: Object.freeze([[0.35, 0.40]]) }),
+  // XRP DAILY LADDER (2026-12-10): the NO side's middle band is a 7-day dead zone on the
+  // LIVE settled ledger — 48 trades at ~7% win rate, -$25.42:
+  //     NO 0.35-0.40  n=17   0.0% win   -$5.99
+  //     NO 0.45-0.50  n= 3  33.3% win   -$0.39
+  //     NO 0.50-0.55  n=16  18.8% win   -$5.31
+  //     NO 0.55-0.60  n=26   3.8% win   -$14.32
+  // The lane is NOT sick — its own money is elsewhere and must keep flowing:
+  //     NO 0.70-0.80  n=20  93-100% win  +$4.03   (near-expiry certainty NO)
+  //     YES 0.55      n=15   100%  win   +$6.45
+  // That is why this is skip_no and not skip: the same prices stay open to YES.
+  // Pre-registered as gateadj experiment xrp1h-no-deadzone-2026-12-10.
+  xrp_1h_updown: Object.freeze({ min: 0.15, max: 0.99, skip_no: Object.freeze([[0.35, 0.60]]) }),
   btc_1h_updown: Object.freeze({ min: 0.15, max: 0.99, sides: Object.freeze(['NO']) }),
   // ETH 1H: this lane's money is ABOVE 0.55 and its bleed is BELOW it. Own settled ledger since
   // 2026-12-01, by 5c band:
@@ -327,7 +355,7 @@ function qtyCapFor(strategy) {
 }
 
 module.exports = {
-  VERSION: '2026-12-09.2',  // UPDATED: lowered edge floors, removed dead zone
+  VERSION: '2026-12-10.1',  // UPDATED: side-scoped skip zones; xrp_1h NO dead zone 0.35-0.60
   CORE, BANDS, BAND_OVERRIDES, NO_SIDES, HOUR_BLOCK, QTY_CAP,
   GLOBAL_FLOOR, GLOBAL_SKIP,
   EDGE_FLOORS, DEFAULT_EDGE_FLOOR,

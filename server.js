@@ -1033,6 +1033,15 @@ function loadState() {
     base.runtime = Object.assign(base.runtime, cfg.runtime);
     if (cfg.runtime.all_no) base.runtime.all_no = Object.assign(base.runtime.all_no || {}, cfg.runtime.all_no);
   }
+  // CERTAINTY WIRING FIX (2026-12-10). config.json carries the operator's certainty block at
+  // TOP LEVEL (enabled, gates, sizing), but only cfg.runtime was ever merged, and
+  // certaintyCfg() reads state.runtime.certainty - so the tracked config NEVER reached the
+  // lane and it sat "lane disabled in config" while running:true. Merge the same way all_no
+  // does. certaintyCfg()'s own hard clamps (min_prob>=0.90, min_z>=3.0, max_qty<=5) are what
+  // stop a bad file from loosening the lane; this merge only carries the operator's ON switch.
+  if (cfg && cfg.certainty) {
+    base.runtime.certainty = Object.assign(base.runtime.certainty || {}, cfg.certainty);
+  }
   base.state_source = source;
   base.safe_mode = (source === 'none');
   if (base.safe_mode) {

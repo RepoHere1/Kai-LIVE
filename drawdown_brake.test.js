@@ -6,11 +6,16 @@ const assert = require('assert');
 const B = require('./drawdown_brake.js');
 
 // ---- 1) the brake curve ----------------------------------------------------------------------
+// UPDATED 2026-12-10: the trigger was RAISED 10% -> 25% on operator order ("Max loss: 8.3% per
+// order/trade/position ($5 at $60), brake at 25% ($15)"). 10-24% down is now normal wobble;
+// TRIGGER and DEEP are both 0.25, so the operative brake is the DEEP CUT at 25%+ and CUT (0.5)
+// is currently unreachable — recorded here so that fact is in the test, not a surprise.
 assert.strictEqual(B.brakeFor(100, 100), 1, 'at the peak: full size');
 assert.strictEqual(B.brakeFor(105, 100), 1, 'ABOVE the peak (new high): full size');
 assert.strictEqual(B.brakeFor(95, 100), 1, '5% down is inside the normal wobble: full size');
-assert.strictEqual(B.brakeFor(89, 100), B.CUT, '11% down triggers the brake');
-assert.strictEqual(B.brakeFor(90, 100), B.CUT, 'exactly 10% down triggers it');
+assert.strictEqual(B.brakeFor(89, 100), 1, '11% down no longer brakes (trigger is 25% now)');
+assert.strictEqual(B.brakeFor(90, 100), 1, 'exactly 10% down no longer brakes');
+assert.strictEqual(B.brakeFor(80, 100), 1, '20% down is still inside the wobble band');
 assert.strictEqual(B.brakeFor(74, 100), B.DEEP_CUT, '26% down goes to the deep cut');
 assert.strictEqual(B.brakeFor(75, 100), B.DEEP_CUT, 'exactly 25% down goes deep');
 
@@ -76,7 +81,7 @@ r = engineSizingBlock(freshening, 37, 4);            // 26% below the 50 peak
 assert.strictEqual(freshening.dd_peak, 50, 'a drawdown never lowers the peak');
 assert.strictEqual(r.final, 1, '26% underwater: the deep cut floors a 4-contract order at 1');
 r = engineSizingBlock(freshening, 44, 4);            // recovered to 12% below
-assert.strictEqual(r.brakeMult, B.CUT, 'recovery to 12% below still brakes');
+assert.strictEqual(r.brakeMult, 1, 'recovery to 12% below no longer brakes (trigger is 25%)');
 r = engineSizingBlock(freshening, 50, 4);            // fully recovered
 assert.strictEqual(r.brakeMult, 1, 'back at the peak: the brake releases BY ITSELF');
 

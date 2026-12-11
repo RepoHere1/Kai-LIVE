@@ -21,16 +21,21 @@ function mk(over) {
   assert.strictEqual(v.max_qty, 1);
 
   // 2) THE AUTOPSY, REPRODUCED: 186 losing all_no trades refute the family,
-  //    and the pooled verdict blocks a thin NEW lane (no debt reset).
+  //    and the pooled verdict marks a thin NEW lane (no debt reset). UPDATED
+  //    2026-12-10 for LAW 2026-12-08 + the 2026-12-09 neutering: a refuted
+  //    lane is never BLOCKED — it is allowed:true at 1-contract evidence
+  //    probation, so its record keeps growing and rehab can cure it. max_qty 0
+  //    is unrepresentable in this system now.
   const losers = [];
   for (let i = 0; i < 186; i++) losers.push({ strategy: 'all_no_markets', pnl: -0.2, edge_at_entry: 0.10 });
   g = mk({ getTrades: () => losers });
   assert.strictEqual(g.verdict('all_no_markets').verdict, 'refuted');
-  assert.strictEqual(g.verdict('all_no_markets').allowed, false);
-  assert.strictEqual(g.verdict('all_no_markets').max_qty, 0);
+  assert.strictEqual(g.verdict('all_no_markets').allowed, true, 'LAW 2026-12-08: a refuted lane is never blocked');
+  assert.strictEqual(g.verdict('all_no_markets').max_qty, 1, 'a refuted lane trades at evidence size 1');
   const thin = g.verdict('brand_new_lane');
   assert.strictEqual(thin.verdict, 'refuted');
-  assert.strictEqual(thin.allowed, false);
+  assert.strictEqual(thin.allowed, true, 'no lane is ever blocked (LAW 2026-12-08)');
+  assert.strictEqual(thin.max_qty, 1, 'the thin lane inherits probation size, not the debt');
   assert.ok(/pooled family/.test(thin.reason), 'thin lane must inherit pooled verdict: ' + thin.reason);
 
   // 3) Profitable but non-discriminating stays unproven (no scale-up).
@@ -65,12 +70,15 @@ function mk(over) {
   assert.strictEqual(v.allowed, true);
 
   // 6) CERTAINTY LEDGER: refuted when win_rate is under break-even - 5pp.
+  // UPDATED 2026-12-10: the verdict is still 'refuted', but allowed is ALWAYS true
+  // (LAW 2026-12-08 + the 2026-12-09 neutering) — the lane is never blocked, it
+  // trades at probation size 1 while its own ledger keeps accumulating.
   g = mk({ certaintyStats: async () => ({ settled: 20, win_rate: 0.85, avg_price: 0.93, pnl: -3.0, calibration_gap: 0.08, traded: 8, candidates: 20 }) });
   await new Promise((r) => setTimeout(r, 30));
   v = g.verdict('certainty');
   assert.strictEqual(v.verdict, 'refuted');
-  assert.strictEqual(v.allowed, false);
-  assert.strictEqual(v.max_qty, 0);
+  assert.strictEqual(v.allowed, true, 'LAW 2026-12-08: certainty is never blocked either');
+  assert.strictEqual(v.max_qty, 1, 'refuted certainty trades at probation size');
 
   // 7) test_flag is exempt (pipe proof, not edge proof).
   v = mk().verdict('test_flag');
