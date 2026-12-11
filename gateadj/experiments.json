@@ -686,5 +686,41 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "veto-lookback60-2026-12-11",
+    "opened_at": "2026-12-11T23:57:55.535Z",
+    "registered_at": "2026-12-11T23:57:55.617Z",
+    "hypothesis": "The momentum veto's 30-sample window missed the evening's slow grinds (post-corpse losers entered despite the veto): widening to 60 samples catches sustained drift, not just spikes; shadows keep judging it",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1532,
+      "cpt": 0.024993886053549217,
+      "wr": 52.806788511749346,
+      "t": 2.011302829102061
+    },
+    "status": "open",
+    "evals": []
+  },
+  {
+    "id": "book-underwater-throttle-2026-12-11",
+    "opened_at": "2026-12-11T23:57:55.693Z",
+    "registered_at": "2026-12-11T23:57:55.761Z",
+    "hypothesis": "When the book's last 30 settled rows are net-negative (every lane bleeding together in a rising-spot regime), halving ALL entry sizes (clamp-only, floor one contract) cuts the bleed rate in half while the regime lasts and auto-restores on recovery - the drawdown brake's fast sibling that reacts in minutes instead of 25% of equity",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1532,
+      "cpt": 0.024993886053549217,
+      "wr": 52.806788511749346,
+      "t": 2.011302829102061
+    },
+    "status": "open",
+    "evals": []
   }
 ]

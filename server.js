@@ -1339,6 +1339,7 @@ const LO = require('./live_engine').create({
   // LIVE SIZE GOVERNORS (2026-12-11): live-recomputed lane tiers + the recency brake.
   sizeWeightFor: (laneName) => { try { return SIZE_LIVE.laneWeightFor(laneName); } catch (e) { return null; } },
   recencyWeightFor: (laneName) => { try { return SIZE_LIVE.recencyWeightFor(laneName); } catch (e) { return 1; } },
+  bookRecencyWeight: () => { try { return SIZE_LIVE.bookRecencyWeight(); } catch (e) { return 1; } },
 });
 BOOTMARK('live_engine_ready');
 let saveTimer = null;
@@ -2586,8 +2587,11 @@ async function engineTick() {
     // next eval; if they lose, it graduates. Per-candidate selection, never a lane or hour gate.
     {
       const pts = Array.isArray(s.points) ? s.points : [];
-      if (pts.length >= 31 && perSec) {
-        const mom = (s.price - pts[pts.length - 31].p) / pts[pts.length - 31].p;
+      // LOOKBACK 60 (2026-12-11, gateadj veto-lookback60-2026-12-11): the 30-sample window
+      // missed the evening's slow grinds - the post-corpse losers entered despite the veto.
+      // 60 samples catches sustained drift, not just spikes. Same threshold shape.
+      if (pts.length >= 61 && perSec) {
+        const mom = (s.price - pts[pts.length - 61].p) / pts[pts.length - 61].p;
         const drift60 = 0.5 * perSec * Math.sqrt(60);
         const veto = (side === 'NO' && mom > drift60) || (side === 'YES' && mom < -drift60);
         if (veto) {

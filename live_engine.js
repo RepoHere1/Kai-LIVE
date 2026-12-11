@@ -1334,7 +1334,9 @@ function pendingExposure() {
     // The static table remains the fallback (and what the tests assert on).
     const liveWeight = deps.sizeWeightFor ? deps.sizeWeightFor(lane && lane.name) : null;
     const tierWeight = Number.isFinite(Number(liveWeight)) && liveWeight != null ? Number(liveWeight) : laneWeight;
-    const finalLaneWeight = Math.min(1, Math.max(SIZE_LAW.W_UNPROVEN, tierWeight * (deps.recencyWeightFor ? deps.recencyWeightFor(lane && lane.name) : 1)));
+    const finalLaneWeight = Math.min(1, Math.max(SIZE_LAW.W_UNPROVEN, tierWeight
+      * (deps.recencyWeightFor ? deps.recencyWeightFor(lane && lane.name) : 1)
+      * (deps.bookRecencyWeight ? deps.bookRecencyWeight() : 1)));
     if (finalLaneWeight < 1 && qty > 1) {
       const governed = SIZE_LAW.applyWeight(qty, finalLaneWeight);
       if (governed < qty) {

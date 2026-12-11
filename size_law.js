@@ -193,7 +193,15 @@ function create(deps) {
       const sum = last.reduce((a, t) => a + net(t), 0);
       recency[k] = sum < 0 ? W_RECENCY : 1;
     }
-    cache = { at: Date.now(), tiers, recency };
+    // BOOK-UNDERWATER THROTTLE (2026-12-11, gateadj book-underwater-throttle-2026-12-11).
+    // The evening of 12-11 showed the failure mode: a rising-spot regime bleeds EVERY lane
+    // together, and the per-lane recency window still contained older wins, so nothing braked.
+    // The book's own last 30 settled rows are the fastest honest reading of "the book is
+    // underwater right now" - the drawdown brake reacts at 25% of equity, this reacts in
+    // minutes. Clamp only: multiplies down, never up, floor stays one contract.
+    const last30 = rows.slice(-30);
+    const bookRecency = (last30.length >= 20 && last30.reduce((a, t) => a + net(t), 0) < 0) ? 0.6 : 1;
+    cache = { at: Date.now(), tiers, recency, bookRecency };
     return cache;
   }
   function table() {
@@ -210,7 +218,11 @@ function create(deps) {
     const r = table().recency[String(strategy || '')];
     return Number.isFinite(Number(r)) ? Math.min(1, Math.max(W_RECENCY, Number(r))) : 1;
   }
-  return { laneWeightFor, recencyWeightFor, table, build, RECENCY_N, W_RECENCY };
+  function bookRecencyWeight() {
+    const b = table().bookRecency;
+    return Number.isFinite(Number(b)) ? Math.min(1, Math.max(0.6, Number(b))) : 1;
+  }
+  return { laneWeightFor, recencyWeightFor, bookRecencyWeight, table, build, RECENCY_N, W_RECENCY };
 }
 
 module.exports = {
