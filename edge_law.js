@@ -269,7 +269,10 @@ const BAND_OVERRIDES = Object.freeze({
   //     YES 0.55      n=15   100%  win   +$6.45
   // That is why this is skip_no and not skip: the same prices stay open to YES.
   // Pre-registered as gateadj experiment xrp1h-no-deadzone-2026-12-10.
-  xrp_1h_updown: Object.freeze({ min: 0.15, max: 0.99, skip_no: Object.freeze([[0.35, 0.60]]) }),
+  // AND THE MIRROR IMAGE ON YES (2026-12-11, gateadj size-winners-kelly-2026-12-11):
+  // YES 0.30-0.40 is its own 7-day dead zone — n=13, 0.0% win, -$4.81 — while YES 0.55
+  // is 15/15. The dead zones are side-specific because the SIDES pay in opposite places.
+  xrp_1h_updown: Object.freeze({ min: 0.15, max: 0.99, skip_no: Object.freeze([[0.35, 0.60]]), skip_yes: Object.freeze([[0.30, 0.40]]) }),
   btc_1h_updown: Object.freeze({ min: 0.15, max: 0.99, sides: Object.freeze(['NO']) }),
   // ETH 1H: this lane's money is ABOVE 0.55 and its bleed is BELOW it. Own settled ledger since
   // 2026-12-01, by 5c band:

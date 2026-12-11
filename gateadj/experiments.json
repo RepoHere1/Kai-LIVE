@@ -208,5 +208,23 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "size-winners-kelly-2026-12-11",
+    "opened_at": "2026-12-11T07:25:26.554Z",
+    "registered_at": "2026-12-11T07:25:26.599Z",
+    "hypothesis": "Raising lane caps to the operator ceiling for the two lanes with deep positive edge (btc_1h_updown 7d wr 62.6% n=289 fullK 25%, eth_updown 60.8% n=181 fullK 17.7%) and skipping xrp_1h YES 0.30-0.40 (0/13, -4.81 USD 7d) grows realized expectancy per hour; the 12-09 recency cut on btc_1h is superseded by its own recovered record, as the sizing test's law allows",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1250,
+      "cpt": 0.0441605067472301,
+      "wr": 55.76,
+      "t": 3.219067713088909
+    },
+    "status": "open",
+    "evals": []
   }
 ]

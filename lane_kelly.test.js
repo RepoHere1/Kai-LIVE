@@ -18,11 +18,18 @@ const CASH = 41;                 // the book's bankroll when this was derived
 const CASH_BUFFER = 0.10;
 const CLIP_BASE = 1.0;           // clip_state.base at its floor; 1.5 is the max and is tested too
 
-// Measured half-Kelly per lane from each lane's own settled record since 2026-12-01.
+// Measured half-Kelly per lane from each lane's own settled record, RE-MEASURED 2026-12-11
+// (7d ledger, n>=142/lane): btc_1h 62.6% wr be 0.502 -> fullK 25.0% half 12.5%; eth_updown
+// 60.8%/0.523 -> 8.9%; eth_1h 58.1%/0.504 -> 7.8%; all_no 64.9%/0.558 -> 10.3%; btc_updown
+// 53.8%/0.527 -> 1.2%; xrp_updown 50.7%/0.512 -> -0.5%; hyperliquid 49.6%/0.522 -> -2.6%.
+// xrp_1h is INTENTIONALLY ABSENT: its 7d aggregate (-7.5% full) is contaminated by the
+// pre-dead-zone bleed; the lane's DNA was retrofitted (skip_no 0.35-0.60, skip_yes 0.30-0.40)
+// on 2026-12-10/11 and its post-fix cohort is still too thin to measure. Re-measure it here
+// once ~30 post-fix settled rows exist.
 const HALF_KELLY = {
-  btc_1h_updown: 0.096, eth_updown: 0.072, xrp_1h_updown: 0.035,
-  eth_1h_updown: 0.017, xrp_updown: 0.009,
-  all_no_markets: -0.024, btc_updown: -0.022, hyperliquid_updown: -0.051,
+  btc_1h_updown: 0.125, eth_updown: 0.089, eth_1h_updown: 0.078,
+  all_no_markets: 0.103, btc_updown: 0.012, xrp_updown: -0.005,
+  hyperliquid_updown: -0.026,
 };
 const AVG_PX = {
   btc_1h_updown: 0.511, eth_updown: 0.531, xrp_1h_updown: 0.552,
@@ -48,17 +55,17 @@ function sizeFor(lane, cash, clipBase) {
   return { budget, raw, final: S.applyWeight(raw, S.laneWeightFor(lane)), posPct, orderPctCap };
 }
 
-// ---- 1) btc_1h_updown is at EVIDENCE SIZE (2026-12-09 recency cut) -----------------------------
-// It was the largest position in the book (cap 0.08) while its own record decayed monotonically:
-// first half +$14.35 at 66.3% win, second half -$10.88 at 50.0%, newest third -$12.89 at 44.8%,
-// last 40 -$9.67 at 37.5%, last 20 -$3.27 at 35.0%. Today alone it cost -$9.65 on 20 trades at 25%
-// win - 95% of the day's loss. NO LANE KILLING applies: it still trades, at one contract, and the cap
-// goes back up the moment its own recent record turns positive again.
+// ---- 1) btc_1h_updown is sized by its RECOVERED edge at the operator ceiling -------------------
+// REVERSED 2026-12-11 (gateadj size-winners-kelly-2026-12-11). The 12-09 recency cut (cap 0.03)
+// was justified by a losing streak that has since flipped: 7d ledger n=289, wr 62.6%, full Kelly
+// 25.0% - the best lane in the book, earning +$27 in the last 12h at 3% while its edge says 25%.
+// The test's own law below ("the cap goes back up the moment its own recent record turns positive
+// again") is that moment. Cap 0.083 = the operator ceiling, UNDER its 12.5% half-Kelly.
 const btc = sizeFor('btc_1h_updown', CASH, CLIP_BASE);
-assert.strictEqual(btc.final, 1,
-  'btc_1h_updown is in measured decay and must trade at ONE contract (evidence size), got ' + btc.final);
-assert.strictEqual(btc.posPct, 0.03,
-  'and it must be capped by the evidence-size 0.03, not the old 0.08, got ' + btc.posPct);
+assert.ok(btc.final >= 2,
+  'btc_1h_updown recovered (62.6% wr n=289) and must size UP, not sit at evidence size, got ' + btc.final);
+assert.strictEqual(btc.posPct, 0.083,
+  'and it must be capped by the operator ceiling 0.083, not the 12-09 recency cut 0.03, got ' + btc.posPct);
 
 // ---- 2) the final size must land at or under HALF KELLY for that lane ------------------------
 const btcPct = (btc.final * AVG_PX.btc_1h_updown) / CASH;
@@ -90,9 +97,11 @@ assert.strictEqual(fallback.posPct, Number(rt.pos_cap_pct),
   'and it must be using the GLOBAL pos_cap_pct, got ' + fallback.posPct);
 
 // ---- 6) the sizing must not blow up when the clip ratchets to its 1.5 max ---------------------
+// UPDATED 2026-12-11: btc_1h is sized by its cap now (not evidence size), so the ratchet check
+// is that a hot clip does not push it PAST the pos cap chain (4 -> 4 here: the cap binds first).
 const btcHot = sizeFor('btc_1h_updown', CASH, 1.5);
-assert.strictEqual(btcHot.final, 1,
-  'a clip ratchet must not raise a lane above its evidence-size cap: ' + btc.final + ' -> ' + btcHot.final);
+assert.ok(btcHot.final <= Math.max(1, btc.final),
+  'a clip ratchet must not raise a lane above its cap-bound size: ' + btc.final + ' -> ' + btcHot.final);
 
 // ---- 7) a shrinking bankroll must shrink the bet (percentage sizing, not a dollar constant) ---
 const poor = sizeFor('btc_1h_updown', 20, CLIP_BASE);

@@ -81,6 +81,12 @@ assert.strictEqual(law.check('xrp_1h_updown', 'NO', 0.61).ok, true, 'xrp_1h NO 0
 assert.strictEqual(law.check('xrp_1h_updown', 'NO', 0.34).ok, true, 'xrp_1h NO 0.34 is below the dead zone');
 assert.strictEqual(law.check('xrp_1h_updown', 'NO', 0.72).ok, true, 'xrp_1h NO 0.72 is where the lane pays (93-100% wr)');
 assert.strictEqual(law.check('xrp_1h_updown', 'YES', 0.55).ok, true, 'xrp_1h YES 0.55 stays open (n=15, 100% wr)');
+// YES dead zone (2026-12-11): YES 0.30-0.40 is 0/13, -$4.81 over 7 days. The dead zones are
+// side-specific because the sides pay in opposite places: YES 0.55 is 15/15, NO 0.35 was 0/17.
+assert.strictEqual(law.check('xrp_1h_updown', 'YES', 0.35).ok, false, 'xrp_1h YES 0.35 is its measured YES dead zone');
+assert.strictEqual(law.check('xrp_1h_updown', 'YES', 0.31).ok, false, 'xrp_1h YES 0.31 is inside its YES dead zone');
+assert.strictEqual(law.check('xrp_1h_updown', 'YES', 0.41).ok, true, 'xrp_1h YES 0.41 is above the YES dead zone');
+assert.strictEqual(law.check('xrp_1h_updown', 'NO', 0.35).ok, false, 'xrp_1h NO 0.35 is in the NO dead zone');
 
 // --- NOT retired any more: these two lanes lost to HOURS, not to strategy -----
 // maker_harvester: -$24.11 overall, but +$16 once its losing hours are masked and
