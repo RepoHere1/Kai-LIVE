@@ -3198,6 +3198,7 @@ function snapshotPayload(book, preloaded) {
       },
 
       uptime_sec: Math.round((Date.now() - new Date(state.booted_at).getTime()) / 1000),
+      boot_code: state.boot_code || null,   // BOOT CODE STAMP (2026-12-11): which law versions this process loaded
       provenance: prov,
       spot: Object.fromEntries(Object.entries(spot).map(([k, v]) => [k, v.price != null ? { price: v.price, bid: v.bid, ask: v.ask, t: v.t, at: v.at, points: v.points?.length || 0 } : null]).filter(([k, v]) => v != null)),
       generated_at: new Date().toISOString(),
@@ -5902,6 +5903,23 @@ async function boot() {
   // Real boot time (the persisted booted_at used to leak across restarts and
   // show fake 50-hour uptimes in /api/health).
   state.booted_at = new Date().toISOString();
+  // BOOT CODE STAMP (2026-12-11): every boot records WHICH LAW VERSIONS it loaded. The 15:11Z
+  // chase audit was ambiguous because a kctl start race left it unknowable which code the
+  // running process had. From now on /api/health and the boot banner answer that question
+  // outright - an audit can never again confuse "the gate failed" with "the gate was not there".
+  try {
+    const stamp = {
+      at: state.booted_at, pid: process.pid,
+      edge_law: require('./edge_law').VERSION,
+      hour_law: require('./hour_law').VERSION,
+      size_law: require('./size_law').VERSION,
+      exit_law: require('./exit_law').VERSION,
+      git_head: (() => { try { return require('child_process').execSync('git rev-parse --short HEAD', { cwd: HERE, timeout: 4000 }).toString().trim(); } catch (e) { return 'unknown'; } })(),
+    };
+    state.boot_code = stamp;
+    console.log('[BOOT CODE] ' + JSON.stringify(stamp));
+    log('boot_code_stamp', stamp);
+  } catch (e) { /* a stamp must never block a boot */ }
   // ERADICATED (operator order 2026-11-04): boot used to AWAIT a REST balance
   // read (20s stall risk) and then log it - and the console banner printed the
   // PERSISTED starting_balance snapshot, which is how "$9.84" stayed on screen
