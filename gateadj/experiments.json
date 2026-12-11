@@ -578,5 +578,23 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "xrp1h-no-wall-070-2026-12-11",
+    "opened_at": "2026-12-11T19:35:46.402Z",
+    "registered_at": "2026-12-11T19:35:46.454Z",
+    "hypothesis": "Extending the xrp_1h NO dead zone to 0.70 closes the 0.65-0.70 gap (7d: n=3, 66.7% wr but negative -0.17 USD; a 0.65 price needs 72.1%+ to break even after fee - the breakeven trap the book measured at -0.038 c/ct) while NO 0.70+ (93-100% wr) stays open above it and cheap NO 0.30-0.35 (13/13) stays open below",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1466,
+      "cpt": 0.02948883590316334,
+      "wr": 53.68349249658936,
+      "t": 2.307350603214186
+    },
+    "status": "open",
+    "evals": []
   }
 ]
