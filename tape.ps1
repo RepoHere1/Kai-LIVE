@@ -442,11 +442,11 @@ while ($true) {
         $knownRT[$ekey] = $true
         $est = if ($ev.lane) { ('[{0}] ' -f $ev.lane) } else { '' }
         if ($ev.kind -eq 'sour_order_cancelled') {
-          Line 'Yellow' (("SOUR KILL {0}{1} {2} @`${3} fair={4} edge={5} - resting order no longer +EV" -f $est, $ev.ticker, $ev.side, $ev.order_price, $ev.fair_now, $ev.edge))
+          Line 'DarkYellow' (("SOUR KILL {0}{1} {2} @`${3} fair={4} edge={5} - resting order no longer +EV" -f $est, $ev.ticker, $ev.side, $ev.order_price, $ev.fair_now, $ev.edge))
         } elseif ($ev.kind -eq 'live_order_rejected') {
-          Line 'Yellow' (("ORDER REJECTED {0}{1} {2} @`${3} {4}" -f $est, $ev.ticker, $ev.side, $ev.price, $ev.error))
+          Line 'DarkYellow' (("ORDER REJECTED {0}{1} {2} @`${3} {4}" -f $est, $ev.ticker, $ev.side, $ev.price, $ev.error))
         } elseif ($ev.kind -eq 'live_maker_would_cross') {
-          Line 'Yellow' (("MAKER CROSS {0}{1} {2} @`${3} ask=`${4}" -f $est, $ev.ticker, $ev.side, $ev.price_px, $ev.ask))
+          Line 'DarkYellow' (("MAKER CROSS {0}{1} {2} @`${3} ask=`${4}" -f $est, $ev.ticker, $ev.side, $ev.price_px, $ev.ask))
         } elseif ($ev.kind -eq 'live_fill') {
           Line 'Cyan' (("FILL {0}{1} {2} {3}@{4} qty={5}" -f $est, $ev.ticker, $ev.side, $ev.entry, $ev.qty))
         } elseif ($ev.kind -eq 'live_order_placed') {
@@ -568,7 +568,7 @@ while ($true) {
       $okBk = @($warm | Where-Object { $_.status -ne 'overstated' })
       $worst = $null
       foreach ($bkt in $warm) { if ($null -eq $worst -or [double]$bkt.bias -gt [double]$worst.bias) { $worst = $bkt } }
-      $vcol = if ($warm.Count -eq 0) { 'DarkYellow' } elseif ($over.Count -gt $okBk.Count) { 'Yellow' } else { 'DarkCyan' }
+      $vcol = if ($warm.Count -eq 0) { 'DarkYellow' } elseif ($over.Count -gt $okBk.Count) { 'DarkYellow' } else { 'DarkCyan' }
       $wtxt = 'no warm buckets (n>=20) yet'
       if ($worst) { $wtxt = ("worst {0}: model {1} real {2} (n={3})" -f $worst.bucket, [Math]::Round([double]$worst.center,2), [Math]::Round([double]$worst.realized,2), $worst.n) }
       HourLine $vcol ("VACCINE {0} warm buckets | {1} overstated / {2} ok | {3} | shadows {4} pending" -f $warm.Count, $over.Count, $okBk.Count, $wtxt, $(if ($null -ne $cal.pending_shadows_n) { $cal.pending_shadows_n } elseif ($null -ne $cal.pending_shadows -and $cal.pending_shadows -isnot [array]) { $cal.pending_shadows } else { 0 }))
@@ -588,7 +588,7 @@ while ($true) {
       $dtop = @($dtv.discovered)[0]
       $srcOk = 0
       if ($dtv.sources) { foreach ($sp in $dtv.sources.PSObject.Properties) { if ($sp.Value.ok) { $srcOk++ } } }
-      $dcol = if ($dtop -and [double]$dtop.edge_per_contract -gt 0) { 'Yellow' } else { 'DarkCyan' }
+      $dcol = if ($dtop -and [double]$dtop.edge_per_contract -gt 0) { 'DarkYellow' } else { 'DarkCyan' }
       HourLine $dcol ("DETECTIVE {0} edges | {1} | sources ok {2}/4" -f @($dtv.discovered).Count, $(if ($dtop) { "{0} {1} edge={2}/ct n={3}" -f $dtop.source, $dtop.rule, $dtop.edge_per_contract, $dtop.n_test } else { 'no confirmed edge yet (mining)' }), $srcOk)
     }
 

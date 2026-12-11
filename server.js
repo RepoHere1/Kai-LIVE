@@ -3776,7 +3776,7 @@ function formatTapeLine(kind, obj) {
   // price was cancelled before it could fill at a loss. Yellow - no money moved, but
   // the operator must see the guard working.
   if (kind === 'sour_order_cancelled') {
-    return `\x1b[33m[${h}][${mode}] SOUR KILL ${obj.ticker} ${obj.side} @${obj.order_price} fair=${obj.fair_now} edge=${obj.edge}\x1b[0m [${obj.lane}]`;
+    return `\x1b[38;5;136m[${h}][${mode}] SOUR KILL ${obj.ticker} ${obj.side} @${obj.order_price} fair=${obj.fair_now} edge=${obj.edge}\x1b[0m [${obj.lane}]`;
   }
 
   // ORDER REJECTED / WOULD CROSS (2026-12-10): the exchange refused an entry. These
