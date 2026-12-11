@@ -20,7 +20,7 @@
       "wr": 20,
       "t": -0.4055971798161218
     },
-    "status": "open",
+    "status": "confirm",
     "evals": [
       {
         "at": "2026-12-04T00:10:52.022Z",
@@ -37,23 +37,39 @@
           "agree": false
         },
         "delta_vs_baseline": 0
+      },
+      {
+        "at": "2026-12-11T07:46:34.682Z",
+        "id": "full-blast-live-2026-12-03",
+        "n": 1246,
+        "cpt": 0.044077875950270955,
+        "wr": 55.858747993579456,
+        "t": 3.2037692912882703,
+        "verdict": "confirm",
+        "bar": 2,
+        "halves": {
+          "h1": 0.030658105939004816,
+          "h2": 0.05749764596153718,
+          "agree": true
+        },
+        "delta_vs_baseline": 0.11215787595027096
       }
     ],
     "last_eval": {
-      "at": "2026-12-04T00:10:52.022Z",
+      "at": "2026-12-11T07:46:34.682Z",
       "id": "full-blast-live-2026-12-03",
-      "n": 0,
-      "cpt": 0,
-      "wr": 0,
-      "t": 0,
-      "verdict": "insufficient",
+      "n": 1246,
+      "cpt": 0.044077875950270955,
+      "wr": 55.858747993579456,
+      "t": 3.2037692912882703,
+      "verdict": "confirm",
       "bar": 2,
       "halves": {
-        "h1": 0,
-        "h2": 0,
-        "agree": false
+        "h1": 0.030658105939004816,
+        "h2": 0.05749764596153718,
+        "agree": true
       },
-      "delta_vs_baseline": 0
+      "delta_vs_baseline": 0.11215787595027096
     }
   },
   {
@@ -79,8 +95,41 @@
       "wr": 53.990610328638496,
       "t": 1.2344837654687186
     },
-    "status": "open",
-    "evals": []
+    "status": "confirm",
+    "evals": [
+      {
+        "at": "2026-12-11T07:46:34.686Z",
+        "id": "live-liberate-16-2026-12-05",
+        "n": 798,
+        "cpt": 0.05988851307523519,
+        "wr": 57.5187969924812,
+        "t": 3.484236492029541,
+        "verdict": "confirm",
+        "bar": 2,
+        "halves": {
+          "h1": 0.03648998746270721,
+          "h2": 0.08328703868776312,
+          "agree": true
+        },
+        "delta_vs_baseline": 0.02007818443673754
+      }
+    ],
+    "last_eval": {
+      "at": "2026-12-11T07:46:34.686Z",
+      "id": "live-liberate-16-2026-12-05",
+      "n": 798,
+      "cpt": 0.05988851307523519,
+      "wr": 57.5187969924812,
+      "t": 3.484236492029541,
+      "verdict": "confirm",
+      "bar": 2,
+      "halves": {
+        "h1": 0.03648998746270721,
+        "h2": 0.08328703868776312,
+        "agree": true
+      },
+      "delta_vs_baseline": 0.02007818443673754
+    }
   },
   {
     "id": "live-balance-once-2026-12-05",
@@ -105,8 +154,41 @@
       "wr": 53.990610328638496,
       "t": 1.2344837654687186
     },
-    "status": "open",
-    "evals": []
+    "status": "confirm",
+    "evals": [
+      {
+        "at": "2026-12-11T07:46:34.689Z",
+        "id": "live-balance-once-2026-12-05",
+        "n": 798,
+        "cpt": 0.05988851307523519,
+        "wr": 57.5187969924812,
+        "t": 3.484236492029541,
+        "verdict": "confirm",
+        "bar": 2,
+        "halves": {
+          "h1": 0.03648998746270721,
+          "h2": 0.08328703868776312,
+          "agree": true
+        },
+        "delta_vs_baseline": 0.02007818443673754
+      }
+    ],
+    "last_eval": {
+      "at": "2026-12-11T07:46:34.689Z",
+      "id": "live-balance-once-2026-12-05",
+      "n": 798,
+      "cpt": 0.05988851307523519,
+      "wr": 57.5187969924812,
+      "t": 3.484236492029541,
+      "verdict": "confirm",
+      "bar": 2,
+      "halves": {
+        "h1": 0.03648998746270721,
+        "h2": 0.08328703868776312,
+        "agree": true
+      },
+      "delta_vs_baseline": 0.02007818443673754
+    }
   },
   {
     "id": "live-shard-total-go-2026-12-05",
@@ -127,8 +209,41 @@
       "wr": 53.990610328638496,
       "t": 1.2344837654687186
     },
-    "status": "open",
-    "evals": []
+    "status": "confirm",
+    "evals": [
+      {
+        "at": "2026-12-11T07:46:34.690Z",
+        "id": "live-shard-total-go-2026-12-05",
+        "n": 798,
+        "cpt": 0.05988851307523519,
+        "wr": 57.5187969924812,
+        "t": 3.484236492029541,
+        "verdict": "confirm",
+        "bar": 2,
+        "halves": {
+          "h1": 0.03648998746270721,
+          "h2": 0.08328703868776312,
+          "agree": true
+        },
+        "delta_vs_baseline": 0.02007818443673754
+      }
+    ],
+    "last_eval": {
+      "at": "2026-12-11T07:46:34.690Z",
+      "id": "live-shard-total-go-2026-12-05",
+      "n": 798,
+      "cpt": 0.05988851307523519,
+      "wr": 57.5187969924812,
+      "t": 3.484236492029541,
+      "verdict": "confirm",
+      "bar": 2,
+      "halves": {
+        "h1": 0.03648998746270721,
+        "h2": 0.08328703868776312,
+        "agree": true
+      },
+      "delta_vs_baseline": 0.02007818443673754
+    }
   },
   {
     "id": "live-certainty-2-2026-12-06",
@@ -150,8 +265,41 @@
       "wr": 53.95348837209303,
       "t": 1.2764183443014765
     },
-    "status": "open",
-    "evals": []
+    "status": "confirm",
+    "evals": [
+      {
+        "at": "2026-12-11T07:46:34.693Z",
+        "id": "live-certainty-2-2026-12-06",
+        "n": 798,
+        "cpt": 0.05988851307523519,
+        "wr": 57.5187969924812,
+        "t": 3.484236492029541,
+        "verdict": "confirm",
+        "bar": 2,
+        "halves": {
+          "h1": 0.03648998746270721,
+          "h2": 0.08328703868776312,
+          "agree": true
+        },
+        "delta_vs_baseline": 0.019006652610118913
+      }
+    ],
+    "last_eval": {
+      "at": "2026-12-11T07:46:34.693Z",
+      "id": "live-certainty-2-2026-12-06",
+      "n": 798,
+      "cpt": 0.05988851307523519,
+      "wr": 57.5187969924812,
+      "t": 3.484236492029541,
+      "verdict": "confirm",
+      "bar": 2,
+      "halves": {
+        "h1": 0.03648998746270721,
+        "h2": 0.08328703868776312,
+        "agree": true
+      },
+      "delta_vs_baseline": 0.019006652610118913
+    }
   },
   {
     "id": "xrp1h-no-deadzone-2026-12-10",
@@ -170,8 +318,41 @@
       "wr": 55.50660792951542,
       "t": 2.286223127618862
     },
-    "status": "open",
-    "evals": []
+    "status": "confirm",
+    "evals": [
+      {
+        "at": "2026-12-11T07:46:34.695Z",
+        "id": "xrp1h-no-deadzone-2026-12-10",
+        "n": 116,
+        "cpt": 0.14946162947937797,
+        "wr": 57.758620689655174,
+        "t": 3.2805183847451316,
+        "verdict": "confirm",
+        "bar": 2,
+        "halves": {
+          "h1": 0.10982758620689659,
+          "h2": 0.18909567275185937,
+          "agree": true
+        },
+        "delta_vs_baseline": 0.11664833924640025
+      }
+    ],
+    "last_eval": {
+      "at": "2026-12-11T07:46:34.695Z",
+      "id": "xrp1h-no-deadzone-2026-12-10",
+      "n": 116,
+      "cpt": 0.14946162947937797,
+      "wr": 57.758620689655174,
+      "t": 3.2805183847451316,
+      "verdict": "confirm",
+      "bar": 2,
+      "halves": {
+        "h1": 0.10982758620689659,
+        "h2": 0.18909567275185937,
+        "agree": true
+      },
+      "delta_vs_baseline": 0.11664833924640025
+    }
   },
   {
     "id": "no-reentry-after-loss-2026-12-10",
@@ -189,7 +370,40 @@
       "t": 2.872709115855431
     },
     "status": "open",
-    "evals": []
+    "evals": [
+      {
+        "at": "2026-12-11T07:46:34.697Z",
+        "id": "no-reentry-after-loss-2026-12-10",
+        "n": 73,
+        "cpt": 0.09428149341928553,
+        "wr": 50.68493150684932,
+        "t": 1.584597370604787,
+        "verdict": "unstable",
+        "bar": 2,
+        "halves": {
+          "h1": -0.06187363834422658,
+          "h2": 0.2462162162162163,
+          "agree": false
+        },
+        "delta_vs_baseline": 0.05379075962095811
+      }
+    ],
+    "last_eval": {
+      "at": "2026-12-11T07:46:34.697Z",
+      "id": "no-reentry-after-loss-2026-12-10",
+      "n": 73,
+      "cpt": 0.09428149341928553,
+      "wr": 50.68493150684932,
+      "t": 1.584597370604787,
+      "verdict": "unstable",
+      "bar": 2,
+      "halves": {
+        "h1": -0.06187363834422658,
+        "h2": 0.2462162162162163,
+        "agree": false
+      },
+      "delta_vs_baseline": 0.05379075962095811
+    }
   },
   {
     "id": "fill-blindness-guard-2026-12-11",
@@ -207,7 +421,40 @@
       "t": 3.22859096490138
     },
     "status": "open",
-    "evals": []
+    "evals": [
+      {
+        "at": "2026-12-11T07:46:34.699Z",
+        "id": "fill-blindness-guard-2026-12-11",
+        "n": 5,
+        "cpt": -0.14400000000000002,
+        "wr": 40,
+        "t": -0.6655264799818822,
+        "verdict": "insufficient",
+        "bar": 2,
+        "halves": {
+          "h1": -0.42000000000000004,
+          "h2": 0.04,
+          "agree": false
+        },
+        "delta_vs_baseline": -0.1883825308459371
+      }
+    ],
+    "last_eval": {
+      "at": "2026-12-11T07:46:34.699Z",
+      "id": "fill-blindness-guard-2026-12-11",
+      "n": 5,
+      "cpt": -0.14400000000000002,
+      "wr": 40,
+      "t": -0.6655264799818822,
+      "verdict": "insufficient",
+      "bar": 2,
+      "halves": {
+        "h1": -0.42000000000000004,
+        "h2": 0.04,
+        "agree": false
+      },
+      "delta_vs_baseline": -0.1883825308459371
+    }
   },
   {
     "id": "size-winners-kelly-2026-12-11",
@@ -223,6 +470,57 @@
       "cpt": 0.0441605067472301,
       "wr": 55.76,
       "t": 3.219067713088909
+    },
+    "status": "open",
+    "evals": [
+      {
+        "at": "2026-12-11T07:46:34.702Z",
+        "id": "size-winners-kelly-2026-12-11",
+        "n": 1,
+        "cpt": -0.62,
+        "wr": 0,
+        "t": 0,
+        "verdict": "insufficient",
+        "bar": 2,
+        "halves": {
+          "h1": 0,
+          "h2": -0.62,
+          "agree": false
+        },
+        "delta_vs_baseline": -0.66416050674723
+      }
+    ],
+    "last_eval": {
+      "at": "2026-12-11T07:46:34.702Z",
+      "id": "size-winners-kelly-2026-12-11",
+      "n": 1,
+      "cpt": -0.62,
+      "wr": 0,
+      "t": 0,
+      "verdict": "insufficient",
+      "bar": 2,
+      "halves": {
+        "h1": 0,
+        "h2": -0.62,
+        "agree": false
+      },
+      "delta_vs_baseline": -0.66416050674723
+    }
+  },
+  {
+    "id": "yes-side-bans-2026-12-11",
+    "opened_at": "2026-12-11T07:47:41.523Z",
+    "registered_at": "2026-12-11T07:47:41.570Z",
+    "hypothesis": "Banning YES on xrp_updown (7d: n=10, 20% wr, -26.3 c/ct, -2.63 USD; book-wide YES cohort REFUTED at -10.65 c/ct n=72 with agreeing halves) and on all_no_markets (n=12, 50% wr, -16.1 c/ct - a YES row in the ALL NO lane is off-thesis by definition) converts the register's live-yes-side-loses refute verdict into enforced gates; lanes keep their profitable NO sides",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1251,
+      "cpt": 0.043629603064778276,
+      "wr": 55.715427657873704,
+      "t": 3.1805282994435133
     },
     "status": "open",
     "evals": []

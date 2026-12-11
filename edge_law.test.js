@@ -146,6 +146,12 @@ assert.strictEqual(law.minEdgeFor('btc_updown'), law.DEFAULT_EDGE_FLOOR, 'defaul
 // eth_updown is 0-for-7 on YES (-$2.97) and +$2.65 on NO: YES is banned.
 assert.strictEqual(law.check('eth_updown', 'YES', 0.40).ok, false, 'eth_updown YES banned');
 assert.strictEqual(law.check('eth_updown', 'NO', 0.40).ok, true, 'eth_updown NO allowed');
+// 2026-12-11 side bans (gateadj yes-side-bans-2026-12-11): the register's book-wide YES
+// refute, applied per lane where the YES rows actually bleed.
+assert.strictEqual(law.check('xrp_updown', 'YES', 0.50).ok, false, 'xrp_updown YES banned (n=10, 20% wr)');
+assert.strictEqual(law.check('xrp_updown', 'NO', 0.50).ok, true, 'xrp_updown NO stays open (+1.5 c/ct)');
+assert.strictEqual(law.check('all_no_markets', 'YES', 0.50).ok, false, 'all_no YES banned - the lane is NAMED ALL NO');
+assert.strictEqual(law.check('all_no_markets', 'NO', 0.50).ok, true, 'all_no NO stays open (+12.8 c/ct)');
 // btc_1h 0-for-3 YES; hyperliquid_1h 0-for-8 YES (its entire loss)
 assert.strictEqual(law.allowsSide('btc_1h_updown', 'YES'), false, 'btc_1h YES banned');
 assert.strictEqual(law.allowsSide('hyperliquid_1h_updown', 'YES'), false, 'hl_1h YES banned');

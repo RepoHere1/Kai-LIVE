@@ -317,8 +317,17 @@ const NO_SIDES = Object.freeze({
   // Structurally the same reason the existing three are banned: a driftless gaussian pricing a
   // short-horizon move does not know which side is cheap, and it systematically thinks YES is.
   // This is a BAN ON A SIDE, never on the lane - NO stays live on all of them.
+  // 2026-12-11 (gateadj yes-side-bans-2026-12-11): the book-wide YES cohort is REFUTED on
+  // this book's own register (n=72, -10.65 c/ct, halves agree). Per-lane 7d rows:
+  //   xrp_updown      YES n=10  wr 20.0%  -26.3 c/ct  -$2.63   <- banned below
+  //   all_no_markets  YES n=12  wr 50.0%  -16.1 c/ct  -$1.85   <- banned below: a YES row in
+  //   the lane NAMED ALL NO is off-thesis by definition; its NO side is +12.8 c/ct (n=82).
+  // eth_1h YES (n=8, -8.4 c/ct but +$0.71 total) is NOT banned: thin, watch it.
+  // xrp_1h YES is +5.9 c/ct overall (0.55 band is 15/15) - only its 0.30-0.40 band is dead.
   btc_updown: Object.freeze(['YES']),
   hyperliquid_updown: Object.freeze(['YES']),
+  xrp_updown: Object.freeze(['YES']),
+  all_no_markets: Object.freeze(['YES']),
 });
 // EMPTIED 2026-12-08 — the operator has now said this twice: "dont block hours ever, adj the code
 // to make money" and then "trade more not less". A mask does not make a lane better, it makes it
@@ -358,7 +367,7 @@ function qtyCapFor(strategy) {
 }
 
 module.exports = {
-  VERSION: '2026-12-10.1',  // UPDATED: side-scoped skip zones; xrp_1h NO dead zone 0.35-0.60
+  VERSION: '2026-12-11.1',  // UPDATED: xrp_1h YES dead zone; YES bans on xrp_updown + all_no_markets
   CORE, BANDS, BAND_OVERRIDES, NO_SIDES, HOUR_BLOCK, QTY_CAP,
   GLOBAL_FLOOR, GLOBAL_SKIP,
   EDGE_FLOORS, DEFAULT_EDGE_FLOOR,
