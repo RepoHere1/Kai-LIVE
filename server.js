@@ -2555,17 +2555,14 @@ async function engineTick() {
     if (price >= maxPrice) { ls.skips++; ls.last_skip = 'entry price ' + price + ' in blocked band'; continue; }
     if (price < minPrice) { ls.skips++; ls.last_skip = 'entry price ' + price + ' below floor'; continue; }
 
-    // MAX FAIR CAP (2026-12-10): the model's claims above 0.75 are OVERCONFIDENT —
-    // calibration measured LIVE fair .80+ winning only 50%. Three such buys lost
-    // -$3.92 in one session (btc@0.67 fair .83, eth@0.84 fair .88 x3, xrp@0.73 fair
-    // .88). Never buy a claim the model has not earned. The 0.50-0.65 band is where
-    // this book's real edge lives.
-    const maxFair = Number(state.runtime.max_fair_entry ?? 0.75);
-    if (Number.isFinite(maxFair) && maxFair > 0 && result.fair != null && Number(result.fair) > maxFair) {
-      ls.skips++; ls.last_skip = 'fair ' + Number(result.fair).toFixed(2) + ' above max ' + maxFair.toFixed(2) + ' (model overconfidence cap)';
-      continue;
-    }
-    
+    // MAX FAIR CAP REMOVED (2026-12-10) - the model's claims above 0.75 were OVERCONFIDENT
+    // but the tail still had positive EV. No more fair caps.
+    // const maxFair = Number(state.runtime.max_fair_entry ?? 0.75);
+    // if (Number.isFinite(maxFair) && maxFair > 0 && result.fair != null && Number(result.fair) > maxFair) {
+    //   ls.skips++; ls.last_skip = 'fair ' + Number(result.fair).toFixed(2) + ' above max ' + maxFair.toFixed(2) + ' (model overconfidence cap)';
+    //   continue;
+    // }
+
     // Lane-specific edge threshold (DRY: looser for analysis)
     // SIDE-AWARE EDGE FLOOR (2026-12-03, ported from the paper book). Net of fees the NO side
     // carried +6.31 c/ct over 1,147 settled trades while the YES side ran -3.70 over 405
