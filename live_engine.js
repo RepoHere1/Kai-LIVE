@@ -1089,6 +1089,23 @@ function pendingExposure() {
       ls.skips++; ls.last_skip = 'market lifetime cap: already traded ' + lifeCount + 'x (3rd entry measured -43.7c, 0/6)';
       return null;
     }
+    // NO RE-ENTRY AFTER A SETTLED LOSS (2026-12-10, measured). The settled book split 2nd
+    // entries on the same market+side by how the FIRST entry ended:
+    //     after a WIN : n=103  100.0% win  +$71.12   <- pressing a thesis that is paying
+    //     after a LOSS: n=108    5.6% win  -$43.28   <- arguing with a market that answered
+    // The lifetime cap only refuses the THIRD entry, so this book settled the same NO rung
+    // TWICE for a full loss 10 seconds apart (KXBTCD-T46499.99, 04:01/04:03Z, -$1.62 x2)
+    // before anything fired. A prior WIN keeps the market open; a prior LOSS closes it.
+    // Pre-registered: gateadj no-reentry-after-loss-2026-12-10.
+    const lostHere = (s.live.closed || []).some((t) =>
+      t.market_id === q.ticker &&
+      String(t.side || '').toUpperCase() === String(side || '').toUpperCase() &&
+      Number(t.pnl) <= 0);
+    if (lostHere) {
+      ls.skips++;
+      ls.last_skip = 'market already settled a LOSS on ' + String(side).toUpperCase() + ' here: re-entry-after-loss is 6/108, -$43.28 (measured 2026-12-10)';
+      return null;
+    }
     // CLUSTER CAP (2026-11-04, operator order): correlated same-round entries
     // die together (evidence: four stop-losses in one :15 round). At most 2
     // live positions share an expiration.

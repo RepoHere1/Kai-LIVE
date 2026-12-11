@@ -172,5 +172,23 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "no-reentry-after-loss-2026-12-10",
+    "opened_at": "2026-12-11T04:08:33.064Z",
+    "registered_at": "2026-12-11T04:08:33.112Z",
+    "hypothesis": "Refusing re-entry into a market+side that already settled a LOSS (measured: 6/108 wins, -43.28 USD) while keeping re-entry after a WIN (103/103, +71.12 USD) removes the engine's argument with markets that already answered; expect lane aggregate pnl up and fewer double-full-loss prints",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1178,
+      "cpt": 0.04049073379832742,
+      "wr": 56.02716468590832,
+      "t": 2.872709115855431
+    },
+    "status": "open",
+    "evals": []
   }
 ]
