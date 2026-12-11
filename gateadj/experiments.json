@@ -190,5 +190,23 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "fill-blindness-guard-2026-12-11",
+    "opened_at": "2026-12-11T07:03:22.700Z",
+    "registered_at": "2026-12-11T07:03:22.744Z",
+    "hypothesis": "Refusing a new entry while this engine holds any resting/pending/done-with-fill entry order for that market and no settled trade of it yet stops the fill-sync-blindness chase: the engine placed 154 entry orders on KXXRPD-26DEC1117-T0.7199 and 12-15 qty-1 fills stacked on single rungs, settling 12-15x per market (-5 to -9 USD each)",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1246,
+      "cpt": 0.04438253084593709,
+      "wr": 55.7784911717496,
+      "t": 3.22859096490138
+    },
+    "status": "open",
+    "evals": []
   }
 ]

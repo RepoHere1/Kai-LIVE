@@ -1106,6 +1106,27 @@ function pendingExposure() {
       ls.last_skip = 'market already settled a LOSS on ' + String(side).toUpperCase() + ' here: re-entry-after-loss is 6/108, -$43.28 (measured 2026-12-10)';
       return null;
     }
+    // FILL-BLINDNESS GUARD (2026-12-11, measured). THIS engine placed 154 entry orders on ONE
+    // market (KXXRPD-26DEC1117-T0.7199) at its 60s cooldown, and 96 on KXETHD-26DEC1117-T1379.99:
+    // an order filled on the exchange, the fill was not yet synced into state.live.positions, so
+    // the engine believed the market was unheld and re-entered every cooldown. The stacked qty-1
+    // fills then settled 12-15x per market (the KXXRPD-T0.79/0.78 family: -$5.25, -$7.67, -$6.76
+    // ... +$8.52 on the winners - each row a REAL contract the engine did not know it owned).
+    // While any entry order for this market is resting/pending/cancelling, or done WITH a fill,
+    // and no settled trade of it exists yet, "am I in this market" is unreliable -> refuse.
+    // Once a closed trade exists, the re-entry-after-loss and lifetime-cap gates take over, so
+    // pressing a market that already paid (103/103) is preserved. Pre-registered:
+    // gateadj fill-blindness-guard-2026-12-11.
+    const blindOrders = (s.live.orders || []).filter((o) => o && o.kind === 'entry' &&
+      String(o.ticker || o.market_id) === String(q.ticker) &&
+      (o.status === 'resting' || o.status === 'pending' || o.status === 'cancelling' ||
+        (o.status === 'done' && Number(o.filled) > 0)));
+    const settledHere = (s.live.closed || []).some((t) => t.market_id === q.ticker);
+    if (blindOrders.length > 0 && !settledHere) {
+      ls.skips++;
+      ls.last_skip = 'fill-blindness guard: ' + blindOrders.length + ' unsettled entry order(s) on ' + q.ticker + ' (a fill may exist this engine has not synced - the 154-order chase measured 2026-12-11)';
+      return null;
+    }
     // CLUSTER CAP (2026-11-04, operator order): correlated same-round entries
     // die together (evidence: four stop-losses in one :15 round). At most 2
     // live positions share an expiration.
