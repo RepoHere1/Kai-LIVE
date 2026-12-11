@@ -1403,24 +1403,40 @@ function pendingExposure() {
     // The certainty lane pays the ASK and takes liquidity: post_only off,
     // immediate_or_cancel so the remainder dies instead of resting.
     const taker = !!(opts && opts.taker);
-    // POST-ONLY CROSS GUARD (2026-12-05). Kalshi rejects a post-only order that would take
-    // liquidity - measured: 47x "HTTP 400 invalid_order :: post only cross" in one day, each one a
-    // wasted 10-token signed call, and the funnel could only show them as generic rejections.
-    // A NO buy at px IS a sell of YES at (1-px), so it may rest only while (1-px) > yes_bid, i.e.
-    // px < no_ask; a YES buy may rest only while px < yes_ask. One rule for both sides: the price
-    // must stay INSIDE the spread. Prices, gates and sizing are untouched - a crossing maker order
-    // is simply not sent (and is now visible in the funnel by its own name).
+    // POST-ONLY CROSS: PRICED, NOT GUESSED (2026-12-05 guard, hardened 2026-12-10).
+    // Kalshi rejects a post-only order that would take liquidity - measured: repeated
+    // "HTTP 400 invalid_order :: post only cross" because the guard checked the quote
+    // we HELD, but the book moved before Kalshi validated it. A NO buy at px IS a sell
+    // of YES at (1-px), so it may rest only while px < no_ask; a YES buy only while
+    // px < yes_ask. One rule for both sides: the price must stay INSIDE the spread.
+    // Instead of trusting the stale quote, REFRESH the market right here and price the
+    // maker order one tick inside the CURRENT ask. That either rests (win) or the cap
+    // has been crossed (bail). The retry loop below is the backstop for the last race.
+    let firstPx = px;
     if (!taker) {
-      const askForSide = side === 'YES' ? q.yes_ask : q.no_ask;
-      if (Number.isFinite(Number(askForSide)) && !(px < Number(askForSide))) {
-        ls.skips++;
-        ls.last_skip = 'maker ' + px.toFixed(2) + ' would cross the ' + side + ' ask ' + Number(askForSide).toFixed(2) + ' (post-only)';
-        log('live_maker_would_cross', {
-          lane: lane.name, ticker: q.ticker, side, price_px: px,
-          ask: Number(askForSide), bid: side === 'YES' ? q.yes_bid : q.no_bid,
-        });
-        return null;
-      }
+      try {
+        const freshForGuard = await kalshi.get('/markets/' + encodeURIComponent(q.ticker), { ttlMs: 0 });
+        const fmg = freshForGuard && freshForGuard.data && freshForGuard.data.market;
+        const askNow = fmg ? (side === 'YES' ? Number(fmg.yes_ask_dollars) : Number(fmg.no_ask_dollars)) : NaN;
+        const staleAsk = Number(side === 'YES' ? q.yes_ask : q.no_ask);
+        const askValid = Number.isFinite(askNow) && askNow > 0;
+        const askUsed = askValid ? askNow : staleAsk;
+        if (Number.isFinite(askUsed) && !(px < askUsed)) {
+          // Would cross the CURRENT ask. Price one tick inside it - a guaranteed rest -
+          // unless the band cap (max_price) forbids it, in which case the signal is dead.
+          const inside = Math.max(0.01, Number((askUsed - 0.01).toFixed(2)));
+          log('live_maker_requote', { lane: lane.name, ticker: q.ticker, side, from: px, to: inside, why: 'guard: px would cross fresh ask ' + askUsed + (askValid ? '' : ' (stale fallback)') });
+          if (inside < px) firstPx = inside;   // only ever move inward (better price)
+          else {
+            ls.skips++; ls.last_skip = 'maker ' + px.toFixed(2) + ' crosses the ' + side + ' ask ' + askUsed.toFixed(2) + ' and nothing to give inside (post-only)';
+            log('live_maker_would_cross', {
+              lane: lane.name, ticker: q.ticker, side, price_px: px,
+              ask: askUsed, bid: side === 'YES' ? (fmg ? Number(fmg.yes_bid_dollars) : q.yes_bid) : (fmg ? Number(fmg.no_bid_dollars) : q.no_bid),
+            });
+            return null;
+          }
+        }
+      } catch (eGuard) { /* fresh quote failed - fall back to the stale-quote guard below */ }
     }
     const body = {
       ticker: q.ticker,
@@ -1447,7 +1463,7 @@ function pendingExposure() {
     // retry now REFRESHES the market and prices one tick inside the CURRENT ask - a price that
     // definitively rests - and re-checks the max_price band so a requote can never cross the cap.
     // If the refreshed ask has run so far that ask-0.01 crosses the cap, the signal is dead: bail.
-    let sendPx = px;
+    let sendPx = firstPx;
     for (let attempt = 0; ; attempt++) {
       // FRESH client_order_id ON EVERY ATTEMPT (2026-12-07). Reusing it made the retry a duplicate:
       // Kalshi answered HTTP 409 and the candidate died anyway. Also note px is CONST (it is the
