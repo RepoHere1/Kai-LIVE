@@ -55,17 +55,18 @@ function sizeFor(lane, cash, clipBase) {
   return { budget, raw, final: S.applyWeight(raw, S.laneWeightFor(lane)), posPct, orderPctCap };
 }
 
-// ---- 1) btc_1h_updown is sized by its RECOVERED edge at the operator ceiling -------------------
-// REVERSED 2026-12-11 (gateadj size-winners-kelly-2026-12-11). The 12-09 recency cut (cap 0.03)
-// was justified by a losing streak that has since flipped: 7d ledger n=289, wr 62.6%, full Kelly
-// 25.0% - the best lane in the book, earning +$27 in the last 12h at 3% while its edge says 25%.
-// The test's own law below ("the cap goes back up the moment its own recent record turns positive
-// again") is that moment. Cap 0.083 = the operator ceiling, UNDER its 12.5% half-Kelly.
+// ---- 1) btc_1h_updown is at EVIDENCE SIZE during measured decay ------------------------------
+// RE-CUT 2026-12-11 (gateadj btc1h-recency-recut-2026-12-11). The 12-11 size-up to 0.083 was
+// based on the 7d aggregate (62.6% wr n=289) while decay had ALREADY resumed in the newest rows:
+// 24h 64.7% -> 12h 49.1% -> 6h 40.6% -> 3h 16.7% (0/10 of the last 12) - the same monotone decay
+// pattern that justified the 12-09 cut. Cap 0.083 -> 0.02 until the recent record recovers; the
+// 7d comment below is retained so the reversal is visible: the cap goes back up the moment the
+// recent window turns positive again (that test passed 6h later on 12-11 and will again).
 const btc = sizeFor('btc_1h_updown', CASH, CLIP_BASE);
-assert.ok(btc.final >= 2,
-  'btc_1h_updown recovered (62.6% wr n=289) and must size UP, not sit at evidence size, got ' + btc.final);
-assert.strictEqual(btc.posPct, 0.083,
-  'and it must be capped by the operator ceiling 0.083, not the 12-09 recency cut 0.03, got ' + btc.posPct);
+assert.strictEqual(btc.final, 1,
+  'btc_1h_updown is in measured decay (3h 16.7% wr) and must trade at ONE contract, got ' + btc.final);
+assert.strictEqual(btc.posPct, 0.02,
+  'and it must be capped by the recency cut 0.02, not the 12-11 ceiling 0.083, got ' + btc.posPct);
 
 // ---- 2) the final size must land at or under HALF KELLY for that lane ------------------------
 const btcPct = (btc.final * AVG_PX.btc_1h_updown) / CASH;

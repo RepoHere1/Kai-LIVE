@@ -152,7 +152,7 @@
       "btc_1h_updown": 0.09
     },
     "lane_pos_cap_pct": {
-      "btc_1h_updown": 0.083,
+      "btc_1h_updown": 0.02,
       "eth_updown": 0.083,
       "xrp_1h_updown": 0.055
     },

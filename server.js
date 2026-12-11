@@ -2236,6 +2236,19 @@ function bookClosedTrade(trade) {
         qty: trade.quantity, pnl: trade.pnl, reason: trade.exit_reason,
         note: 'same economic position already closed inside the window - not booked twice',
       });
+      // MEMORY HOLE FIX (2026-12-11, measured). A dup-refused row was previously dropped from
+      // memory entirely while persistTrade still wrote it to SQLite: state.live.closed held
+      // 2 of the 14 chase settlements on KXXRPD-26DEC1107, so the re-entry gate (which reads
+      // state.live.closed) was blind to exactly the rows the chase generated. A refused row
+      // still happened - record it in recent_closed (lightweight, capped) so every gate that
+      // asks "did this market already settle here?" sees the truth memory holds.
+      const rc = state.live.recent_closed || (state.live.recent_closed = []);
+      rc.push({
+        market_id: trade.market_id, side: trade.side,
+        entry_price: trade.entry_price, quantity: trade.quantity,
+        pnl: trade.pnl, exit_timestamp: trade.exit_timestamp,
+      });
+      if (rc.length > 500) rc.splice(0, rc.length - 500);
       return false;
     }
   } catch (e) { /* a guard must never block a real booking */ }

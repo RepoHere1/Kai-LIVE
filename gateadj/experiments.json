@@ -524,5 +524,59 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "memory-closed-holes-2026-12-11",
+    "opened_at": "2026-12-11T12:59:23.751Z",
+    "registered_at": "2026-12-11T12:59:23.806Z",
+    "hypothesis": "The chase ran under boots 485/486 because (a) bookClosedTrade dup-refuses rows the 20-min window (memory held 2 of 14 chase losses - the re-entry gate was blind), and (b) the fill-blindness guard requires rec.filled>0 which never updates when fills are unsynced. Fix: dup-refused rows enter a recent_closed memory list the gates read; done entry orders count as unsettled business for 10 min regardless of filled",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1372,
+      "cpt": 0.030729324660377203,
+      "wr": 54.15451895043732,
+      "t": 2.312299753479323
+    },
+    "status": "open",
+    "evals": []
+  },
+  {
+    "id": "btc1h-recency-recut-2026-12-11",
+    "opened_at": "2026-12-11T12:59:23.874Z",
+    "registered_at": "2026-12-11T12:59:23.928Z",
+    "hypothesis": "Re-apply the recency cap on btc_1h_updown: last 3h wr 16.7% (0/10 of last 12), 6h 40.6%, vs 24h 64.7% - the same monotone decay pattern that justified the 12-09 cut. The 12-11 size-up was based on the 7d aggregate while decay had already resumed; cap 0.083 -> 0.02 until the recent record recovers",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1372,
+      "cpt": 0.030729324660377203,
+      "wr": 54.15451895043732,
+      "t": 2.312299753479323
+    },
+    "status": "open",
+    "evals": []
+  },
+  {
+    "id": "xrp1h-no-deadzone-extend-2026-12-11",
+    "opened_at": "2026-12-11T12:59:23.995Z",
+    "registered_at": "2026-12-11T12:59:24.049Z",
+    "hypothesis": "Extend the xrp_1h NO dead zone to 0.65: NO 0.60-0.65 is 0-for-14 (-8.82 USD) in the last 3h; NO 0.30-0.35 is 13/13 (+8.84) so the floor stays 0.30 and cheap NO stays open",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1372,
+      "cpt": 0.030729324660377203,
+      "wr": 54.15451895043732,
+      "t": 2.312299753479323
+    },
+    "status": "open",
+    "evals": []
   }
 ]

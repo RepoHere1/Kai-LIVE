@@ -16,13 +16,18 @@ const src = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
 // 1) the helper exists and keys on the identity of the ECONOMIC POSITION
 const i = src.indexOf('function bookClosedTrade(');
 assert.ok(i > 0, 'bookClosedTrade must exist');
-const body = src.slice(i, i + 1600);
+const body = src.slice(i, i + 2600);   // 2026-12-11: grew with the recent_closed memory-hole fix
 assert.ok(/market_id/.test(body) && /side/.test(body) && /entry_price/.test(body) && /quantity/.test(body),
   'the dedupe key must be the position identity, not the timestamp');
 assert.ok(/CLOSED_DUP_WINDOW_MS/.test(body), 'the guard must be time-bounded so a genuinely re-bought market still books');
 assert.ok(/book_duplicate_refused/.test(body), 'a refused duplicate must be visible in the tape');
 assert.ok(/state\.live\.closed\.push\(trade\);\s*\n\s*return true;/.test(body),
   'exactly one push must remain, after the duplicate check');
+// MEMORY HOLE FIX (2026-12-11): a dup-refused row still HAPPENED - it must enter
+// state.live.recent_closed so the re-entry / fill-blindness gates see what the db holds.
+// Measured without this: memory held 2 of the 14 chase settlements on KXXRPD-26DEC1107.
+assert.ok(/recent_closed/.test(body) && /rc\.push\(/.test(body),
+  'a dup-refused row must still be recorded in state.live.recent_closed');
 
 // 2) BOTH close paths must go through it, and neither may push directly
 const pushes = src.match(/state\.live\.closed\.push\(/g) || [];

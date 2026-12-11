@@ -76,8 +76,9 @@ assert.strictEqual(law.check('hyperliquid_updown', 'NO', 0.62).ok, true, 'hyperl
 // Pre-registered as gateadj experiment xrp1h-no-deadzone-2026-12-10.
 assert.strictEqual(law.check('xrp_1h_updown', 'NO', 0.50).ok, false, 'xrp_1h NO 0.50 is its measured dead zone');
 assert.strictEqual(law.check('xrp_1h_updown', 'NO', 0.37).ok, false, 'xrp_1h NO 0.37 is its measured dead zone');
-assert.strictEqual(law.check('xrp_1h_updown', 'NO', 0.59).ok, false, 'xrp_1h NO 0.59 is the dead zone top edge');
-assert.strictEqual(law.check('xrp_1h_updown', 'NO', 0.61).ok, true, 'xrp_1h NO 0.61 exits the dead zone');
+assert.strictEqual(law.check('xrp_1h_updown', 'NO', 0.59).ok, false, 'xrp_1h NO 0.59 is the dead zone');
+assert.strictEqual(law.check('xrp_1h_updown', 'NO', 0.62).ok, false, 'xrp_1h NO 0.62 is inside the extended dead zone (0-for-14 fresh, 2026-12-11)');
+assert.strictEqual(law.check('xrp_1h_updown', 'NO', 0.66).ok, true, 'xrp_1h NO 0.66 exits the extended dead zone');
 assert.strictEqual(law.check('xrp_1h_updown', 'NO', 0.34).ok, true, 'xrp_1h NO 0.34 is below the dead zone');
 assert.strictEqual(law.check('xrp_1h_updown', 'NO', 0.72).ok, true, 'xrp_1h NO 0.72 is where the lane pays (93-100% wr)');
 assert.strictEqual(law.check('xrp_1h_updown', 'YES', 0.55).ok, true, 'xrp_1h YES 0.55 stays open (n=15, 100% wr)');

@@ -1097,7 +1097,21 @@ function pendingExposure() {
     // TWICE for a full loss 10 seconds apart (KXBTCD-T46499.99, 04:01/04:03Z, -$1.62 x2)
     // before anything fired. A prior WIN keeps the market open; a prior LOSS closes it.
     // Pre-registered: gateadj no-reentry-after-loss-2026-12-10.
-    const lostHere = (s.live.closed || []).some((t) =>
+    // NO RE-ENTRY AFTER A SETTLED LOSS (2026-12-10, measured). The settled book split 2nd
+    // entries on the same market+side by how the FIRST entry ended:
+    //     after a WIN : n=103  100.0% win  +$71.12   <- pressing a thesis that is paying
+    //     after a LOSS: n=108    5.6% win  -$43.28   <- arguing with a market that answered
+    // The lifetime cap only refuses the THIRD entry, so this book settled the same NO rung
+    // TWICE for a full loss 10 seconds apart (KXBTCD-T46499.99, 04:01/04:03Z, -$1.62 x2)
+    // before anything fired. A prior WIN keeps the market open; a prior LOSS closes it.
+    // Pre-registered: gateadj no-reentry-after-loss-2026-12-10.
+    // MEMORY HOLE FIX (2026-12-11): the lookup now reads state.live.closed AND
+    // state.live.recent_closed - bookClosedTrade dup-refuses rows inside its 20-min window
+    // (measured: memory held 2 of 14 chase losses on KXXRPD-26DEC1107), so a gate that read
+    // only closed was blind to exactly the rows a chase generates.
+    const closedAll = (s.live.closed || []).concat(s.live.recent_closed || []);
+    const settledHere = closedAll.some((t) => t.market_id === q.ticker);
+    const lostHere = closedAll.some((t) =>
       t.market_id === q.ticker &&
       String(t.side || '').toUpperCase() === String(side || '').toUpperCase() &&
       Number(t.pnl) <= 0);
@@ -1112,16 +1126,17 @@ function pendingExposure() {
     // the engine believed the market was unheld and re-entered every cooldown. The stacked qty-1
     // fills then settled 12-15x per market (the KXXRPD-T0.79/0.78 family: -$5.25, -$7.67, -$6.76
     // ... +$8.52 on the winners - each row a REAL contract the engine did not know it owned).
-    // While any entry order for this market is resting/pending/cancelling, or done WITH a fill,
-    // and no settled trade of it exists yet, "am I in this market" is unreliable -> refuse.
-    // Once a closed trade exists, the re-entry-after-loss and lifetime-cap gates take over, so
-    // pressing a market that already paid (103/103) is preserved. Pre-registered:
-    // gateadj fill-blindness-guard-2026-12-11.
+    // BLIND WINDOW HARDENED (2026-12-11): rec.filled does NOT update on done orders when the
+    // fill stream misses (which is the very scenario this guard exists for), so a done entry
+    // order now counts as unsettled business for 10 MINUTES regardless of its filled field -
+    // the measured chase cadence was ~60-120s per order. A settled trade of the market lifts
+    // the window (the re-entry gates above then govern). Pre-registered:
+    // gateadj fill-blindness-guard-2026-12-11 / memory-closed-holes-2026-12-11.
     const blindOrders = (s.live.orders || []).filter((o) => o && o.kind === 'entry' &&
       String(o.ticker || o.market_id) === String(q.ticker) &&
       (o.status === 'resting' || o.status === 'pending' || o.status === 'cancelling' ||
-        (o.status === 'done' && Number(o.filled) > 0)));
-    const settledHere = (s.live.closed || []).some((t) => t.market_id === q.ticker);
+        (o.status === 'done' && (!settledHere) &&
+          (Date.now() - new Date(o.placed_at || o.at || 0).getTime()) < 10 * 60 * 1000)));
     if (blindOrders.length > 0 && !settledHere) {
       ls.skips++;
       ls.last_skip = 'fill-blindness guard: ' + blindOrders.length + ' unsettled entry order(s) on ' + q.ticker + ' (a fill may exist this engine has not synced - the 154-order chase measured 2026-12-11)';
