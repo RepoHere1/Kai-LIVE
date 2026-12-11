@@ -596,5 +596,95 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "hour-law-rolling-window-2026-12-11",
+    "opened_at": "2026-12-11T20:09:43.491Z",
+    "registered_at": "2026-12-11T20:09:43.545Z",
+    "hypothesis": "A rolling 5-day window (replacing the fixed since-2026-12-01) makes the hour governor react to regime shifts in hours instead of diluting them over 11 days; shrink-only, never zero, thresholds unchanged",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1473,
+      "cpt": 0.029477687327927674,
+      "wr": 53.63204344874406,
+      "t": 2.3133412178710686
+    },
+    "status": "open",
+    "evals": []
+  },
+  {
+    "id": "live-lane-tiers-recency-2026-12-11",
+    "opened_at": "2026-12-11T20:09:43.614Z",
+    "registered_at": "2026-12-11T20:09:43.669Z",
+    "hypothesis": "Lane tiers recomputed live from the settled ledger (60s cache, engine-authored rows) plus a recency governor (last 15 settled rows underwater -> 0.5x, floor one contract, auto-restore) end the manual size whipsaw and stop funding decaying edges at full size",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1473,
+      "cpt": 0.029477687327927674,
+      "wr": 53.63204344874406,
+      "t": 2.3133412178710686
+    },
+    "status": "open",
+    "evals": []
+  },
+  {
+    "id": "cluster-cap-30-2026-12-11",
+    "opened_at": "2026-12-11T20:09:43.731Z",
+    "registered_at": "2026-12-11T20:09:43.788Z",
+    "hypothesis": "A 30-contract per-round cap (was 999 = off; one Dec-11 exit hour settled 121 contracts across 54 markets) bounds one bad print while leaving routine rounds untouched (median round is far below 30)",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1473,
+      "cpt": 0.029477687327927674,
+      "wr": 53.63204344874406,
+      "t": 2.3133412178710686
+    },
+    "status": "open",
+    "evals": []
+  },
+  {
+    "id": "momentum-veto-shadow-2026-12-11",
+    "opened_at": "2026-12-11T20:12:03.025Z",
+    "registered_at": "2026-12-11T20:12:03.076Z",
+    "hypothesis": "Re-adding the drift veto to the series lanes SHADOW-FIRST: an entry whose side is driving against its strike (30-sample momentum beyond 0.5*perSecVol*sqrt(60), the same rule the all-no brain carries) is refused live and booked as a shadow, so settled rows judge the veto - if vetoed rows would have won the veto dies at eval",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1473,
+      "cpt": 0.029477687327927674,
+      "wr": 53.63204344874406,
+      "t": 2.3133412178710686
+    },
+    "status": "open",
+    "evals": []
+  },
+  {
+    "id": "detective-shadow-lane-2026-12-11",
+    "opened_at": "2026-12-11T20:12:03.142Z",
+    "registered_at": "2026-12-11T20:12:03.197Z",
+    "hypothesis": "The detective's walk-forward CANDIDATE-EDGE rules become settled Kalshi evidence: every 5 min the pass quotes a handful of open markets and shadows any whose side-price sits in a rule band (strategy detective); zero spend, and promotion goes through the alpha gate only on settled rows",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1473,
+      "cpt": 0.029477687327927674,
+      "wr": 53.63204344874406,
+      "t": 2.3133412178710686
+    },
+    "status": "open",
+    "evals": []
   }
 ]

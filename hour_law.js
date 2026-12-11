@@ -75,15 +75,24 @@ function weightForStats(st) {
 function create(deps) {
   const getTrades = (deps && deps.getTrades) || (() => []);
   const since = (deps && deps.since) || '2026-12-01';
+  // ROLLING WINDOW (2026-12-11, gateadj hour-law-rolling-window-2026-12-11). A fixed `since`
+  // dilutes a regime shift over weeks - the operator asked for a governor that is "constantly
+  // aware" so a losing hour is caught while it is happening, not found out too late. With
+  // windowDays set, rows older than the window do not vote, so an hour that turned toxic days
+  // ago shows its true colors within a day of book time. Shrink-only; thresholds unchanged.
+  const windowDays = (deps && deps.windowDays) || null;
   let cache = { at: 0, hours: {}, laneHours: {} };
 
   function build() {
+    // the window start is recomputed per rebuild so the 60s cache never goes stale
+    const windowStart = windowDays ? new Date(Date.now() - windowDays * 86400e3).toISOString().slice(0, 10) : null;
     const hours = {}, laneHours = {};
     for (const t of (getTrades() || [])) {
       if (!(qtyOf(t) > 0)) continue;
       if (t.pnl == null && t.pnl_net == null) continue;
       const stamp = String(t.opened || t.created_at || t.closed_at || '');
       if (since && stamp && stamp < since) continue;
+      if (windowStart && stamp && stamp.slice(0, 10) < windowStart) continue;
       const h = hourOf(t);
       if (h == null) continue;
       if (!hours[h]) hours[h] = blank();
@@ -142,7 +151,7 @@ function create(deps) {
 }
 
 module.exports = {
-  VERSION: '2026-12-08.1',
+  VERSION: '2026-12-11.1',
   MIN_N, TOXIC_EV, TOXIC_T, WEAK_EV, W_WEAK, W_TOXIC, W_FULL,
   hourOf, weightForStats, create,
 };

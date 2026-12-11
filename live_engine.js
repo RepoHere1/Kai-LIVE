@@ -1329,10 +1329,16 @@ function pendingExposure() {
     // is still trading and still earning the evidence that can promote it. See size_law.js for the
     // measured table and thresholds.
     const laneWeight = SIZE_LAW.laneWeightFor(lane && lane.name, (st().runtime || {}).lane_ev_weights);
-    if (laneWeight < 1 && qty > 1) {
-      const governed = SIZE_LAW.applyWeight(qty, laneWeight);
+    // LIVE TIER OVERRIDE (2026-12-11): when the server wires a live-recomputed tier table,
+    // it replaces the frozen 12-09 snapshot so size tracks the ledger, not the snapshot date.
+    // The static table remains the fallback (and what the tests assert on).
+    const liveWeight = deps.sizeWeightFor ? deps.sizeWeightFor(lane && lane.name) : null;
+    const tierWeight = Number.isFinite(Number(liveWeight)) && liveWeight != null ? Number(liveWeight) : laneWeight;
+    const finalLaneWeight = Math.min(1, Math.max(SIZE_LAW.W_UNPROVEN, tierWeight * (deps.recencyWeightFor ? deps.recencyWeightFor(lane && lane.name) : 1)));
+    if (finalLaneWeight < 1 && qty > 1) {
+      const governed = SIZE_LAW.applyWeight(qty, finalLaneWeight);
       if (governed < qty) {
-        log('lane_edge_governor', { lane: lane && lane.name, ticker: q.ticker, wanted: qty, allowed: governed, weight: laneWeight, price: px });
+        log('lane_edge_governor', { lane: lane && lane.name, ticker: q.ticker, wanted: qty, allowed: governed, weight: finalLaneWeight, tier: tierWeight, recency: deps.recencyWeightFor ? deps.recencyWeightFor(lane && lane.name) : 1, price: px });
         qty = governed;
       }
     }

@@ -1268,6 +1268,12 @@ try {
 const HOUR_LAW = require('./hour_law').create({
   getTrades: () => (state.live && state.live.closed) || [],
   since: (state.runtime && state.runtime.win_rate_since) || '2026-12-01',
+  windowDays: 5,   // ROLLING WINDOW (2026-12-11): regime shifts show in hours, not weeks
+});
+// LIVE SIZE LAW (2026-12-11): tiers recomputed from the ledger every 60s + the recency
+// governor, wired into the engine beside the hour governor.
+const SIZE_LIVE = require('./size_law').create({
+  getTrades: () => (state.live && state.live.closed) || [],
 });
 const ALPHA = require('./alpha_gate').create({
   getTrades: () => (state.live && state.live.closed) || [],
@@ -1330,6 +1336,9 @@ const LO = require('./live_engine').create({
   // HOUR EDGE GOVERNOR (OPERATOR LAW 2026-12-08). The entry path never blocks an hour; it prices it.
   // Wired here so the engine owns no hour table of its own - hour_law.js measures the book.
   hourWeightFor: (laneName, utcHour) => { try { return HOUR_LAW.weightFor(laneName, utcHour); } catch (e) { return 1; } },
+  // LIVE SIZE GOVERNORS (2026-12-11): live-recomputed lane tiers + the recency brake.
+  sizeWeightFor: (laneName) => { try { return SIZE_LIVE.laneWeightFor(laneName); } catch (e) { return null; } },
+  recencyWeightFor: (laneName) => { try { return SIZE_LIVE.recencyWeightFor(laneName); } catch (e) { return 1; } },
 });
 BOOTMARK('live_engine_ready');
 let saveTimer = null;
@@ -2567,6 +2576,32 @@ async function engineTick() {
     // Maker entry: use bid instead of ask
     const price = side === 'YES' ? q.yes_bid : q.no_bid;
     if (price == null) { ls.skips++; ls.last_skip = 'no bid on ' + side; continue; }
+
+    // MOMENTUM VETO, SHADOW-FIRST (2026-12-11, gateadj momentum-veto-shadow-2026-12-11).
+    // The all-no brain has carried this drift check since it was written: an entry whose side
+    // is driving AWAY from its strike is buying the losing side of a live move. The series
+    // lanes lost theirs on 2026-12-09 ("fair value accounts for direction") - measured since,
+    // that is not always true. SHADOW-FIRST: a vetoed candidate is booked as a SHADOW so the
+    // settled rows judge the veto itself - if vetoed rows would have won, the veto dies at the
+    // next eval; if they lose, it graduates. Per-candidate selection, never a lane or hour gate.
+    {
+      const pts = Array.isArray(s.points) ? s.points : [];
+      if (pts.length >= 31 && perSec) {
+        const mom = (s.price - pts[pts.length - 31].p) / pts[pts.length - 31].p;
+        const drift60 = 0.5 * perSec * Math.sqrt(60);
+        const veto = (side === 'NO' && mom > drift60) || (side === 'YES' && mom < -drift60);
+        if (veto) {
+          ls.skips++; ls.last_skip = 'momentum veto: ' + side + ' driving against its strike (mom=' + mom.toFixed(4) + ' vs drift ' + drift60.toFixed(4) + ')';
+          try {
+            CALIB.shadowOpen({ ticker: q.ticker, side, strategy: lane.name + '_veto_sh',
+              claimed: result.fair != null ? result.fair : null, price,
+              sigma: perSec, tau, strike: q.strike != null ? q.strike : null, spot: s.price,
+              gate: CALIB.gate({ ticker: q.ticker, side, strategy: lane.name + '_veto_sh', claimed: result.fair, price, minEdge: 0 }) });
+          } catch (e) { }
+          continue;
+        }
+      }
+    }
     
     // Lane-specific price bounds — RUNTIME STRICT PRECEDENCE (2026-12-10): the runtime
     // max_price/min_price always wins over stale persisted lane_configs. The 0.65 cap
@@ -5795,6 +5830,60 @@ const DETECTIVE = require('./detective').create({
 });
 BOOTMARK('detective_ready');
 
+// DETECTIVE SHADOW PASS (2026-12-11, gateadj detective-shadow-lane-2026-12-11). The
+// detective's walk-forward CANDIDATE-EDGE rules become SETTLED KALSHI EVIDENCE: every 5
+// minutes this pass quotes a handful of open markets and SHADOWS any whose side-price sits
+// inside a rule's price band (strategy 'detective'). Zero spend - shadows settle against the
+// real result through the standard fast-settle, and promotion to real size goes through the
+// alpha gate on settled rows only, exactly like every other lane. REST budget: max 6 quotes
+// per pass, 4s each - a detective pass can never starve the lanes.
+async function runDetectiveShadowPass() {
+  try {
+    const snap = DETECTIVE.snapshot();
+    if (!snap || !Array.isArray(snap.discovered) || !snap.discovered.length) return;
+    const rules = snap.discovered.filter((d) => d && d.verdict === 'CANDIDATE-EDGE' && d.side && d.price_band);
+    if (!rules.length) return;
+    let quotes = 0, shadowed = 0;
+    for (const rule of rules.slice(0, 4)) {
+      if (quotes >= 6 || shadowed >= 5) break;
+      const parts = String(rule.price_band).split('-');
+      const lo = Number(parts[0]), hi = Number(parts[1]);
+      if (!(lo >= 0) || !(hi > lo)) continue;
+      for (const c of BRAIN_COINS) {
+        if (quotes >= 6 || shadowed >= 5) break;
+        const res = await withBudget(marketsForSeries(c.series, 40), 6000).catch(() => null);
+        const ms = (res && res.markets) || [];
+        // nearest-expiry open markets first: the rules are pre-close convergence patterns
+        const open = ms.filter((m) => m && m.close_time && !m.result && m.status !== 'finalized' && m.strike != null && m.strike > 0)
+          .sort((a, b) => String(a.close_time).localeCompare(String(b.close_time))).slice(0, 2);
+        for (const m of open) {
+          if (quotes >= 6 || shadowed >= 5) break;
+          const tau = (new Date(m.close_time).getTime() - Date.now()) / 1000;
+          if (!(tau > 30) || tau > 2100) continue;
+          quotes++;
+          const q = await withBudget(quoteForTicker(m.ticker), 4000).catch(() => null);
+          if (!q) continue;
+          const sidePx = rule.side === 'YES' ? q.yes_bid : q.no_bid;
+          if (!Number.isFinite(sidePx) || sidePx < lo || sidePx > hi) continue;
+          const ok = CALIB.shadowOpen({
+            ticker: m.ticker, side: rule.side, strategy: 'detective',
+            claimed: sidePx, price: sidePx,
+            sigma: null, tau, strike: m.strike, spot: (spot[c.asset] && spot[c.asset].price) || null,
+            gate: CALIB.gate({ ticker: m.ticker, side: rule.side, strategy: 'detective', claimed: sidePx, price: sidePx, minEdge: 0 }),
+          });
+          if (ok) {
+            shadowed++;
+            log('detective_shadow', { source: rule.source, rule: rule.rule, band: rule.price_band, ticker: m.ticker, side: rule.side, price: sidePx, tau: Math.round(tau) });
+          }
+        }
+      }
+    }
+    if (shadowed) log('detective_shadow_pass', { rules: rules.length, quotes, shadowed });
+  } catch (e) {
+    try { log('detective_shadow_failed', { err: String(e && e.message || e).slice(0, 140) }); } catch (e2) { }
+  }
+}
+
 async function boot() {
   BOOTMARK('boot_enter');
   // BIND FIRST (2026-12-07): the port used to open only after pollSpot -> syncStateToDb (+22.2s) ->
@@ -5806,6 +5895,10 @@ async function boot() {
   OPERATOR_LAW.enforce('boot', { action: 'server_start', mode: 'live' });
   DETECTIVE.start(); // super-detective: always-on factual edge mining (2026-11-07)
   BOOTMARK('detective_started');
+  // DETECTIVE SHADOW PASS timer (2026-12-11): the detective's rules become settled evidence.
+  const detTimer = setInterval(() => { runDetectiveShadowPass().catch(() => {}); }, 5 * 60 * 1000);
+  if (detTimer.unref) detTimer.unref();
+  setTimeout(() => { runDetectiveShadowPass().catch(() => {}); }, 90 * 1000);   // first pass after warm caches
   // Real boot time (the persisted booted_at used to leak across restarts and
   // show fake 50-hour uptimes in /api/health).
   state.booted_at = new Date().toISOString();

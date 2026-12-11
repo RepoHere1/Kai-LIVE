@@ -142,9 +142,80 @@ function applyWeight(qty, weight) {
   return Math.max(1, Math.floor(q * w));   // never below the one-contract evidence size
 }
 
+// ---------------------------------------------------------------------------
+// LIVE TIERS + RECENCY GOVERNOR (2026-12-11, gateadj live-lane-tiers-recency-2026-12-11).
+// The LANE_NET table above is a frozen 12-09 snapshot; the live book needs tiers that move
+// with the ledger and a recency brake that ends the manual whipsaw (btc_1h was sized UP to
+// the ceiling on 7-day data while its freshest rows decayed 24h 64.7% -> 3h 16.7%, and was
+// re-cut by hand hours later). The factory recomputes the tier table from the settled ledger
+// every 60s (engine-authored rows only - adopted rows are not lane decisions) and measures
+// a recency weight: a lane whose LAST 15 settled rows are net-underwater trades at HALF size
+// until its own recent rows recover. Clamp only: shrinks, never adds, never returns zero
+// (hospital law - a lane that cannot trade cannot produce the evidence that cures it).
+// ---------------------------------------------------------------------------
+function create(deps) {
+  const getTrades = (deps && deps.getTrades) || (() => []);
+  const REBUILD_MS = 60 * 1000;
+  const RECENCY_N = 15;
+  const W_RECENCY = 0.5;
+  let cache = { at: 0, tiers: {}, recency: {} };
+
+  const net = (t) => Number(t.pnl_net != null ? t.pnl_net : t.pnl);
+  const isEngineAuthored = (t) => String(t.signal_source || '') === 'live' || t.fair_at_entry != null;
+
+  function build() {
+    const acc = {}, rec = {};
+    const rows = (getTrades() || []).filter((t) => t && isEngineAuthored(t) && Number(t.quantity) > 0 && net(t) != null && Number.isFinite(net(t)));
+    for (const t of rows) {
+      const lane = String(t.strategy || '?');
+      if (!acc[lane]) acc[lane] = { n: 0, sum: 0, sumSq: 0 };
+      const x = net(t) / Number(t.quantity);
+      acc[lane].n += 1; acc[lane].sum += x; acc[lane].sumSq += x * x;
+    }
+    const tiers = {};
+    for (const k of Object.keys(acc)) {
+      const a = acc[k];
+      const mean = a.sum / a.n;
+      const varr = a.n > 1 ? Math.max(0, (a.sumSq - a.n * mean * mean) / (a.n - 1)) : 0;
+      const se = varr > 0 ? Math.sqrt(varr / a.n) : 0;
+      tiers[k] = { n: a.n, net_cpt: Number(mean.toFixed(4)), t: se > 0 ? Number((mean / se).toFixed(3)) : 0 };
+    }
+    // recency: the LAST RECENCY_N rows per lane, chronological
+    const byLane = {};
+    for (const t of rows) {
+      const lane = String(t.strategy || '?');
+      (byLane[lane] = byLane[lane] || []).push(t);
+    }
+    const recency = {};
+    for (const k of Object.keys(byLane)) {
+      const last = byLane[k].slice(-RECENCY_N);
+      if (last.length < Math.min(8, RECENCY_N)) { recency[k] = 1; continue; }   // thin window: no brake
+      const sum = last.reduce((a, t) => a + net(t), 0);
+      recency[k] = sum < 0 ? W_RECENCY : 1;
+    }
+    cache = { at: Date.now(), tiers, recency };
+    return cache;
+  }
+  function table() {
+    if (!cache.at || Date.now() - cache.at > REBUILD_MS) return build();
+    return cache;
+  }
+
+  // same tier thresholds as the static law, applied to the LIVE table
+  function laneWeightFor(strategy) {
+    const tb = table();
+    return laneWeightFor(strategy, tb.tiers);
+  }
+  function recencyWeightFor(strategy) {
+    const r = table().recency[String(strategy || '')];
+    return Number.isFinite(Number(r)) ? Math.min(1, Math.max(W_RECENCY, Number(r))) : 1;
+  }
+  return { laneWeightFor, recencyWeightFor, table, build, RECENCY_N, W_RECENCY };
+}
+
 module.exports = {
-  VERSION: '2026-12-09.1',
+  VERSION: '2026-12-11.1',
   LANE_NET, PROVEN_NET, PROVEN_T, UNKNOWN_N, STRONG_NET, STRONG_T, POSITIVE_NET, POSITIVE_N,
   W_PROVEN, W_STRONG, W_POSITIVE, W_UNPROVEN,
-  laneWeightFor, feeHurdle, clearsFee, applyWeight,
+  laneWeightFor, feeHurdle, clearsFee, applyWeight, create,
 };
