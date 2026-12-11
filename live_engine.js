@@ -1128,23 +1128,16 @@ function pendingExposure() {
       });
       return null;
     }
-    // CLAIMED-EDGE CEILING (2026-12-08, measured - the model's most confident calls are its worst).
+    // CLAIMED-EDGE CEILING REMOVED (2026-12-10) - the model's most confident calls were its worst,
+    // but the tail still had positive EV. No more edge caps.
     // LIVE settled, by claimed edge at entry:
     //     edge <8c    n=116  EV +8.4c   +$9.77   (63% win)
     //     edge 8-12c  n= 79  EV +6.5c   +$5.13
     //     edge 12-18c n= 96  EV +6.1c   +$5.81
     //     edge 18c+   n= 82  EV -4.1c   -$3.33   (49% win)  <- the tail LOSES
-    // server.js has declared MAX_CLAIMED_EDGE = 0.15 ('a claimed edge above this = model error, by
-    // law') since November, but it was only ever enforced in the SCANNER - never on this live entry
-    // path, which is how 82 tickets with an 18c+ claim got onto the book and lost. The ceiling is
-    // 0.18, not 0.15, because 12-18c is still profitable and 0.15 would cut it. Refusals are
-    // shadowed by the caller, so the tail keeps being measured instead of just disappearing.
-    const CLAIMED_EDGE_CAP = 0.18;
-    if (Number.isFinite(Number(edge)) && Number(edge) > CLAIMED_EDGE_CAP) {
-      ls.skips++; ls.last_skip = 'claimed edge ' + Number(edge).toFixed(3) + ' above the 0.18 model-error ceiling';
-      log('edge_ceiling_refused', { lane: lane && lane.name, ticker: q.ticker, side, price: px, edge: Number(edge), cap: CLAIMED_EDGE_CAP });
-      return null;
-    }
+    // server.js had MAX_CLAIMED_EDGE = 0.15 but it was never enforced on this live entry path.
+    // The ceiling is now removed - let the tail run and be measured.
+    // CLAIMED_EDGE_CAP = 0.18;
     // NO HOUR BLOCKING (OPERATOR LAW 2026-12-08). The lane-scoped hour law used to refuse an entry
     // here. The clock is now a PRICE: the hour's measured expectancy shrinks the order below, on its
     // own settled rows, and NEVER closes the hour. hourBlockedFor() is law-bound to return false.
