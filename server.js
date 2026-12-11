@@ -3765,7 +3765,23 @@ function formatTapeLine(kind, obj) {
   const symbol = isWin ? '✓' : '✗';
   
   if (kind === 'shadow_settled') {
-    return `[${h}][${mode}] ${color}${symbol} ${outcome}\x1b[0m ${obj.market_id} ${obj.side} @${obj.price} ${color}pnl=${pnl}\x1b[0m [${obj.strategy}]`;
+    // COLOR LAW ENFORCED HERE (2026-12-10). Shadows are PAPER verdicts - they used to print in
+    // the same green/red reserved for real cash, which is exactly why the tape could not be
+    // trusted: a wall of green WIN lines that moved no money. A shadow is now grey and labelled.
+    return `\x1b[38;5;245m[${h}][${mode}] SHADOW ${isWin ? 'win' : 'loss'}\x1b[0m ${obj.market_id} ${obj.side} @${obj.price} pnl=${pnl} [${obj.strategy}]`;
+  }
+
+  // REAL-MONEY SETTLEMENT (2026-12-10) - THE line the operator must see. live_close was logged
+  // on every real settlement but formatTapeLine returned null for it, so actual cash results
+  // printed NOTHING while paper shadows printed green/red. Red/green belong to THIS line only.
+  if (kind === 'live_close') {
+    const adoptedTag = obj.source === 'adopted' ? ' \x1b[38;5;245m(adopted)\x1b[0m' : '';
+    return `[${h}][${mode}] ${color}${symbol} ${isWin ? 'WIN' : 'LOSS'}\x1b[0m ${obj.market} ${obj.side} @${obj.entry}->${obj.exit} \x1b[1m${color}pnl=$${Number(pnl).toFixed(2)}\x1b[0m [${obj.strategy}]${adoptedTag}`;
+  }
+
+  // REAL FILL (2026-12-10): money left the account. Cyan per the color law.
+  if (kind === 'live_fill') {
+    return `\x1b[36m[${h}][${mode}] FILL ${obj.ticker} ${obj.side} x${obj.qty} @${obj.entry}\x1b[0m [${obj.lane}]`;
   }
   
   // All trade entry types: shadow_settled, all_no_post, certainty_order, etc.
