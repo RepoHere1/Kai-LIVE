@@ -32,10 +32,12 @@ function Test-Booting {
   return $false
 }
 
-# WIN COLOR LAW (operator order 2026-12-07): GREEN belongs to LIVE MONEY ONLY - book CLOSE and
-# LANE CLOSE - plus the balance delta (a balance move IS money). NOTHING ELSE may print green or
-# red: diagnostics (VACCINE, BACKTEST, DETECTIVE, hourly status) use Cyan / DarkCyan / Magenta,
-# and warnings use Magenta (2026-12-10: yellow annoys the operator). A settled SHADOW never prints green (it is paper): shadow WIN = DarkGray,
+# WIN COLOR LAW (operator order 2026-12-07, tightened 2026-12-11): GREEN/RED belong to LIVE
+# CASH TRADES won/lost ONLY - book CLOSE and LANE CLOSE. NOTHING ELSE may print green or red -
+# NOT the balance delta (operator order 2026-12-11: the hourly BALANCE line is a status report,
+# it prints DarkCyan). Diagnostics (VACCINE, BACKTEST, DETECTIVE, hourly status) use
+# Cyan / DarkCyan / Magenta, warnings use Magenta (2026-12-10: yellow annoys the operator). A
+# settled SHADOW never prints green (it is paper): shadow WIN = DarkGray,
 # shadow LOSS = Gray (2026-12-07: "shadow loss needs a color not red" - RED is reserved for money
 # actually lost), always with the word SHADOW in the text. Supersedes the 2026-11-11 rule that
 # painted every win green and made paper indistinguishable from a real fill.
@@ -557,7 +559,7 @@ while ($true) {
               else { '?' }
     # THE VACCINE, on the tape: empirical calibration verdict. This is a DIAGNOSTIC, so it may not
     # borrow the money colours (operator order 2026-12-07: "i only see green on tape thats a legit
-    # win"). Green/Red belong to CLOSE lines and the balance delta - nothing else.
+    # win"; tightened 2026-12-11: Green/Red belong to CLOSE lines ONLY - not the balance delta).
     #   DarkCyan   = calibrated / understating (healthy)
     #   Yellow     = the death zone: it overstates favourites (a warning, not a loss)
     #   DarkYellow = not enough settled evidence yet (n < 20 per bucket)
@@ -612,16 +614,16 @@ while ($true) {
     }
     # BALANCE CHANGE SINCE THE LAST HOURLY (mirrored from the Mirror, 2026-11-30): this replaced the
     # live BAL chatter below. Same information, once an hour instead of on every five-cent move.
-    # Green/Red is this tape's money law - a balance move IS money, so it may use them; every other
-    # hourly line is a diagnostic and stays Cyan/DarkYellow.
+    # COLOR LAW (operator order 2026-12-11): GREEN/RED belong to LIVE CASH TRADES won/lost ONLY -
+    # a balance report is a status line, not a trade settlement, so it prints in DarkCyan like the
+    # rest of the hourly diagnostics. The +/- sign in the text carries the direction.
     if ($balKnown -and $null -ne $bal) {
       $balNow = [double]$bal
       if ($null -eq $lastHourBal) {
         HourLine 'DarkCyan' ("BALANCE `${0} (first hourly reading - no change to report yet)" -f (BalTxt $balNow))
       } else {
         $balDelta = [Math]::Round($balNow - $lastHourBal, 2)
-        $dcol = if ($balDelta -gt 0) { 'Green' } elseif ($balDelta -lt 0) { 'Red' } else { 'Cyan' }
-        HourLine $dcol ("BALANCE `${0} -> `${1}  ({2}{3})" -f (BalTxt $lastHourBal), (BalTxt $balNow), $(if ($balDelta -ge 0) { '+' } else { '' }), $balDelta)
+        HourLine 'DarkCyan' ("BALANCE `${0} -> `${1}  ({2}{3})" -f (BalTxt $lastHourBal), (BalTxt $balNow), $(if ($balDelta -ge 0) { '+' } else { '' }), $balDelta)
       }
       $lastHourBal = $balNow
     $uTxt = if ($lastUnion) { " | UNION $($lastUnion.trades) settled $($lastUnion.win_rate)% WR" } else { '' }
