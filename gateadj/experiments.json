@@ -1679,5 +1679,23 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "xrp1h-cap-cut-2026-12-12",
+    "opened_at": "2026-12-12T04:03:56.973Z",
+    "registered_at": "2026-12-12T04:03:57.026Z",
+    "hypothesis": "xrp_1h_updown carries the SECOND-LARGEST size cap in the book (lane_pos_cap_pct 0.055) while being negative in EVERY measured window: all-time last200 n=200 wr 40.5% -\\.73 (-7.4c/ct), last24h n=111 wr 35.1% -\\.36 (-8.4c/ct). The cap is a stale 2026-12-09 half-Kelly that its own record has since disproven - the same species of lie as the min_edge=0: a stale measurement sizing a lane that no longer pays. Cut to 0.02 (evidence size, exactly the btc_1h precedent from 12-09 which cut on monotonic decay). NOT retired - it keeps trading, keeps earning rows, and the cap rises the moment its own recent record turns positive. eth_updown (+32.6 last200) stays at its ceiling 0.083; btc_1h stays at its already-cut 0.02",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1561,
+      "cpt": 0.022146466005148892,
+      "wr": 52.59449071108264,
+      "t": 1.7981592904023362
+    },
+    "status": "open",
+    "evals": []
   }
 ]
