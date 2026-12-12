@@ -32,10 +32,13 @@ function Test-Booting {
   return $false
 }
 
-# WIN COLOR LAW (operator order 2026-12-07, tightened 2026-12-11): GREEN/RED belong to LIVE
-# CASH TRADES won/lost ONLY - book CLOSE and LANE CLOSE. NOTHING ELSE may print green or red -
-# NOT the balance delta (operator order 2026-12-11: the hourly BALANCE line is a status report,
-# it prints DarkCyan). Diagnostics (VACCINE, BACKTEST, DETECTIVE, hourly status) use
+# WIN COLOR LAW (operator order 2026-12-07, tightened 2026-12-11, amended 2026-12-12): GREEN/RED
+# belong to LIVE CASH TRADES won/lost ONLY - book CLOSE and LANE CLOSE. NOTHING ELSE may print in
+# the trade Green/Red. THE ONE EXCEPTION (operator order 2026-12-12): the hourly BALANCE delta
+# line is sign-coded in the RESERVED shades BalGreen/BalRed (#006400 / #8B0000) - super dark
+# green when the hour gained, super dark red when it lost, DISTINCTLY darker than the
+# trade-result Green/Red so an hourly status line can never read like a settlement; flat or
+# first reading stays DarkCyan. Diagnostics (VACCINE, BACKTEST, DETECTIVE, hourly status) use
 # Cyan / DarkCyan / Magenta, warnings use Magenta (2026-12-10: yellow annoys the operator). A
 # settled SHADOW never prints green (it is paper): shadow WIN = DarkGray,
 # shadow LOSS = Gray (2026-12-07: "shadow loss needs a color not red" - RED is reserved for money
@@ -228,6 +231,22 @@ function PnlTxt($v) {
     else { Write-Host $text -ForegroundColor DarkRed }
     return
   }
+  # BALANCE-DELTA SHADES (operator order 2026-12-12: "super dark green / super dark red,
+  # distinctly darker than my red green for trade results"). Reserved names BalGreen/BalRed:
+  # 24-bit #006400 / #8B0000 when VT is on; when it is not, the palette slots DarkGreen (2)
+  # and Blue (9) - which no other line on this tape uses - were redefined to exactly those
+  # shades below. DarkRed (slot 4) cannot serve here: it is already #FF0000 for trade losses.
+  if ($color -eq 'BalGreen' -or $color -eq 'BalRed') {
+    Write-Host $stamp -NoNewline -ForegroundColor DarkGray
+    if ($script:VT_ON) {
+      $seq = if ($color -eq 'BalGreen') { $script:DARKGREEN } else { $script:DARKRED }
+      Write-Host ($seq + $text + $script:COLOR_RESET)
+    } else {
+      $fg = if ($color -eq 'BalGreen') { 'DarkGreen' } else { 'Blue' }
+      Write-Host $text -ForegroundColor $fg
+    }
+    return
+  }
   Write-Host $stamp -NoNewline -ForegroundColor DarkGray
   Write-Host $text -ForegroundColor $color
 }
@@ -314,6 +333,12 @@ public struct INFOEX {
     $bi.ColorTable[4] = 0x0000FF            # #FF0000 - remaps the DarkRed slot (index 4), which
                                             # no other line uses, so the no-VT fallback for real
                                             # money lost is TRUE red, not the brown-ish default.
+    # BALANCE-DELTA SHADES (operator order 2026-12-12): the hourly BALANCE line is sign-coded
+    # dark green / dark red, DISTINCTLY darker than the trade-result Green/Red. 0x00BBGGRR.
+    $bi.ColorTable[2] = 0x00640000          # #006400 - DarkGreen slot (2), unused by any line
+    $bi.ColorTable[9] = 0x0000008B          # #8B0000 - Blue slot (9), unused by any line (DarkRed
+                                            # slot 4 is already #FF0000 for trade losses, so dark
+                                            # red needed its own untouched slot)
     if ([KaiVT.Pal]::SetConsoleScreenBufferInfoEx($hPal, [ref]$bi)) { $script:PALETTE_ORANGE = $true }
   }
 } catch { $script:PALETTE_ORANGE = $false }
@@ -321,6 +346,11 @@ $script:ORANGE = ([char]27) + '[38;2;255;114;0m'      # #FF7200 - OPERATOR PICK 
 # TRUE RED (operator order 2026-12-08). Single place to change the shade. 24-bit SGR bypasses the
 # terminal palette, which is what turned "Red" brown on this panel in the first place.
 $script:RED = ([char]27) + '[38;2;255;0;0m'           # #FF0000 - pure red for real money lost
+# BALANCE-DELTA SHADES (operator order 2026-12-12): "super dark" versions of the win/loss pair,
+# for the hourly BALANCE line ONLY. Single place to change the shade. Distinctly darker than
+# trade Red #FF0000 / trade Green so the hourly status can never read like a settlement.
+$script:DARKGREEN = ([char]27) + '[38;2;0;100;0m'     # #006400 - the hour GAINED
+$script:DARKRED = ([char]27) + '[38;2;139;0;0m'       # #8B0000 - the hour LOST
 $script:COLOR_RESET = ([char]27) + '[0m'
 function LineOrange([string]$text) {
   $stamp = "[{0}][{1}] " -f (Get-Date -Format 'HH:mm:ss'), $Cfg.Tag
@@ -614,16 +644,19 @@ while ($true) {
     }
     # BALANCE CHANGE SINCE THE LAST HOURLY (mirrored from the Mirror, 2026-11-30): this replaced the
     # live BAL chatter below. Same information, once an hour instead of on every five-cent move.
-    # COLOR LAW (operator order 2026-12-11): GREEN/RED belong to LIVE CASH TRADES won/lost ONLY -
-    # a balance report is a status line, not a trade settlement, so it prints in DarkCyan like the
-    # rest of the hourly diagnostics. The +/- sign in the text carries the direction.
+    # COLOR LAW (operator order 2026-12-11, AMENDED 2026-12-12): GREEN/RED belong to LIVE CASH TRADES
+    # won/lost ONLY - and the hourly BALANCE delta now prints in the RESERVED super-dark shades
+    # BalGreen/BalRed (#006400 / #8B0000), distinctly darker than the trade-result Green/Red so the
+    # two can never read alike at a glance. Flat or first reading stays DarkCyan (status, no
+    # direction). The +/- sign in the text carries the direction too.
     if ($balKnown -and $null -ne $bal) {
       $balNow = [double]$bal
       if ($null -eq $lastHourBal) {
         HourLine 'DarkCyan' ("BALANCE `${0} (first hourly reading - no change to report yet)" -f (BalTxt $balNow))
       } else {
         $balDelta = [Math]::Round($balNow - $lastHourBal, 2)
-        HourLine 'DarkCyan' ("BALANCE `${0} -> `${1}  ({2}{3})" -f (BalTxt $lastHourBal), (BalTxt $balNow), $(if ($balDelta -ge 0) { '+' } else { '' }), $balDelta)
+        $balCol = if ($balDelta -gt 0) { 'BalGreen' } elseif ($balDelta -lt 0) { 'BalRed' } else { 'DarkCyan' }
+        HourLine $balCol ("BALANCE `${0} -> `${1}  ({2}{3})" -f (BalTxt $lastHourBal), (BalTxt $balNow), $(if ($balDelta -ge 0) { '+' } else { '' }), $balDelta)
       }
       $lastHourBal = $balNow
     $uTxt = if ($lastUnion) { " | UNION $($lastUnion.trades) settled $($lastUnion.win_rate)% WR" } else { '' }
