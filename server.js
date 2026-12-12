@@ -2784,6 +2784,20 @@ async function engineTick() {
     // RUNTIME TAKES PRECEDENCE (2026-12-09): state.runtime.min_edge overrides stale lane_configs.
     const minEdge = Math.max(Number(state.runtime.min_edge ?? lc.min_edge) || 0, yesFloor);
     if (result.edge < minEdge) { ls.skips++; ls.last_skip = 'no edge (' + result.edge.toFixed(4) + ' < ' + minEdge + ')'; continue; }
+
+    // EDGE CEILING (2026-12-12, gateadj edge-band-5-25-2026-12-12; operator demanded the bleed
+    // stopped after the 12-12 drawdown). Measured on 48h of settled live trades, the model's
+    // claimed edge is honest ONLY in the 5c-25c band. Beyond 25c it is a LIE: n=245 NO trades at
+    // claimed 25c+ realized -1.5c/ct (wr 46.9% while claiming ~91%) - the deep-favorite DEC1817
+    // rungs whose fairs come from a 15-minute vol window extrapolated over 6.8 days. Half a
+    // decade of "edge" that realizes as a coin-flip is not edge, it is miscalibration, and those
+    // tickets also lock capital for a week. Ship OFF unless configured (mirrors min_fair_entry):
+    // runtime.max_edge=0.25 pins it; 0 disables. Refusing a too-good claim is the same law as
+    // refusing a too-thin one - both say "I only trade claims my record has proven true".
+    const maxEdge = Number(state.runtime.max_edge);
+    if (Number.isFinite(maxEdge) && maxEdge > 0 && result.edge > maxEdge) {
+      ls.skips++; ls.last_skip = 'edge ceiling (' + result.edge.toFixed(3) + ' > ' + maxEdge + ' claim - overconfidence band)'; continue;
+    }
     
     // Lane-specific confidence threshold (DRY: looser for analysis)
     // LEARN GATE (2026-12-03): the adaptive layer's verdict on this lane+side+price-band cell.
@@ -2901,6 +2915,23 @@ async function engineTick() {
           entryOpts = { taker: true };
           log('taker_favorite', { lane: lane.name, ticker: q.ticker, side, bid: price, ask: _ask, ask_edge: _askEdge, fair: _favFair });
         }
+      }
+    }
+    // ANTI-CHASE ADDS (2026-12-12, gateadj anti-chase-adds-2026-12-12; operator demanded the
+    // bleed stopped). Measured: btc_1h_updown held NO positions on one series entered 0.51 ->
+    // 0.64 -> 0.73 (three rungs, each pricier than the last) with two more NO chases resting,
+    // and lost -$13.22 over 24h on n=90 NO trades; the entry-price 0.60 NO cell across lanes is
+    // the single worst in the book (n=60, wr 43.3%, -$15.51). Buying MORE at a WORSE price is
+    // not an edge trade - the market is telling us the side is moving against us and we pay
+    // more to add. The lane may add only at or below its own LOWEST existing entry price for
+    // that side (improve or hold, never chase). FIRST entries are never refused; this prices
+    // adds, it does not gate a lane or an hour.
+    const _sideHeld = (state.live.positions || []).filter(p => p.strategy === lane.name && String(p.side).toUpperCase() === String(side).toUpperCase());
+    if (_sideHeld.length) {
+      const _floorPx = Math.min(..._sideHeld.map(p => Number(p.entry_price != null ? p.entry_price : p.entry)));
+      if (Number.isFinite(_floorPx) && entryPrice > _floorPx + 1e-9) {
+        ls.skips++; ls.last_skip = 'anti-chase: add at ' + entryPrice.toFixed(2) + ' > held floor ' + _floorPx.toFixed(2);
+        continue;
       }
     }
     const opened = await openLivePosition(lane, q, side, entryPrice, fair, entryEdge, perSec, entryOpts);

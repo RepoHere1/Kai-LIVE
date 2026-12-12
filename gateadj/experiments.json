@@ -1625,5 +1625,59 @@
       },
       "delta_vs_baseline": -0.4673959057453616
     }
+  },
+  {
+    "id": "edge-band-5-25-2026-12-12",
+    "opened_at": "2026-12-12T03:55:07.545Z",
+    "registered_at": "2026-12-12T03:55:07.598Z",
+    "hypothesis": "The model's claimed edge is honest ONLY in the 5c-25c band. Measured on 48h of settled live trades: claimed edge <5c realizes -13.9c/ct on NO (n=60) and -20.4c/ct on YES (n=16) = -\\.61 - including tonight's eth NO bought at 0.64 against the model's own 0.6172 fair (edge -2.3c) because config pins min_edge=0, so the engine is licensed to trade AGAINST its own model. Claimed edge 25c+ realizes -1.5c/ct on n=245 NO (deep-favorite DEC1817 rungs, claimed fairs 0.86-0.91 from 15-min vol extrapolated over 6.8 days - wr 46.9% when claiming ~91%). The honest middle is strongly positive: 5-10c +6.6c/ct (n=177), 10-15c +28.0c/ct (n=180), 15-25c +22.9c/ct (n=86). Fix: min_edge 0.05 (existing knob, runtime wins over lane configs at the 2785 gate) + new runtime max_edge 0.25 refused at the same gate, symmetric both sides",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1560,
+      "cpt": 0.021897841944895784,
+      "wr": 52.56410256410256,
+      "t": 1.7771953028841339
+    },
+    "status": "open",
+    "evals": []
+  },
+  {
+    "id": "anti-chase-adds-2026-12-12",
+    "opened_at": "2026-12-12T03:55:07.658Z",
+    "registered_at": "2026-12-12T03:55:07.709Z",
+    "hypothesis": "The 1h/DEC lanes pyramid INTO losers: same-market same-side adds at ever-higher prices as the rung moves against us. Measured: btc_1h_updown NO positions on one rung entered 0.51 then 0.64 then 0.73 - averaging UP into a losing side - and the lane lost -\\.22 over 24h on n=90 NO trades (the entry-price 0.60 NO band across lanes is the single worst cell: n=60, wr 43.3%, -\\.51). Buying MORE at a WORSE price is the opposite of an edge trade: the market is telling us the rung is moving toward the strike, and we pay more to add exposure. Fix: same-market same-side re-entries are allowed only at a price <= the side's LOWEST existing entry on that market (adds may improve or hold, never chase). First entries are never refused - this prices adds, it does not gate the lane or the hour",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1560,
+      "cpt": 0.021897841944895784,
+      "wr": 52.56410256410256,
+      "t": 1.7771953028841339
+    },
+    "status": "open",
+    "evals": []
+  },
+  {
+    "id": "yes-floor-10c-2026-12-12",
+    "opened_at": "2026-12-12T04:00:18.247Z",
+    "registered_at": "2026-12-12T04:00:18.301Z",
+    "hypothesis": "YES is the single largest leak on this account and the config already says so (runtime.all_no allow_yes comment: all-time YES -\\.88 at 27.8% win n=54 c/ct -0.202, 'no measured YES edge anywhere'), yet runtime.yes_min_edge=0 lets lane YES flow on any edge - measured 48h: YES claimed edge <5c realized -20.4c/ct (n=16), the 0.35 entry-price YES band wr=0 (n=14), xrp_1h_updown YES 0/13 (-\\.81). The only positive YES cohorts are >=10c claimed edge (10-15c +10.7c/ct n=3; 25c+ +8.0c/ct n=31) - thin but positive. Fix: yes_min_edge 0->0.10, the designed side-aware floor at the 2785 gate (runtime wins over lane configs). This is a price floor on the YES side, not a lane or hour gate",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1560,
+      "cpt": 0.021897841944895784,
+      "wr": 52.56410256410256,
+      "t": 1.7771953028841339
+    },
+    "status": "open",
+    "evals": []
   }
 ]
