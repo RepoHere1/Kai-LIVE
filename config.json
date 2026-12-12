@@ -158,7 +158,8 @@
       "eth_updown": 0.083,
       "xrp_1h_updown": 0.02,
       "btc_updown": 0.02,
-      "hyperliquid_updown": 0.02
+      "hyperliquid_updown": 0.02,
+      "xrp_updown": 0.02
     },
     "_lane_pos_cap_pct_comment": "PER-LANE KELLY SIZING (2026-12-09). A FLAT pos_cap_pct starves the winner and over-bets the losers: it gave btc_1h_updown (19.2% Kelly, t=2.40, n=157) the SAME 1 contract as hyperliquid_updown (-10.1% Kelly, t=-0.95). Measured half-Kelly per lane from each lane own settled record: btc_1h 9.6%, eth_updown 7.2%, xrp_1h 3.5%, everything else <=1.7% or negative. These caps are set so that AFTER the size_law trust weight (0.75/0.75/0.60) the FINAL size lands at roughly half-Kelly: at 41 cash btc_1h gets 4 contracts (5.0% of bankroll), eth_updown 3, xrp_1h 2, and every negative-Kelly lane stays at 1 contract because the global pos_cap_pct 0.03 still binds them. Backstops unchanged and still binding: round_risk_pct 0.2 (20% per round), max_order_dollars 5, cluster_cap 3, lane_max_concurrent 6. Raise a lane only when its OWN measured edge rises - the numbers above are the evidence, not a target. | REVISION 2026-12-09 EVENING: btc_1h_updown 0.08 -> 0.03 (EVIDENCE SIZE) on monotonic decay, measured, not a guess. Since Dec 1 n=172 all-time +$3.47 at 58.1% - but first half +$14.35 at 66.3%, second half -$10.88 at 50.0%, newest third -$12.89 at 44.8%, last 40 -$9.67 at 37.5%, last 20 -$3.27 at 35.0%. Every window monotonically worse while it carried the LARGEST size in the book; today alone it cost -$9.65 on 20 trades (25% win) - 95% of the day's loss. The lane is NOT retired (NO LANE KILLING): it keeps trading at one-contract evidence size, keeps earning the rows that can re-prove it, and the cap can go back up the moment its own recent record turns positive again. The other lanes are unchanged: eth_updown +$6.58 and btc_1h's own NO-side all-time record remain positive."
   },
