@@ -137,7 +137,6 @@
       "min_cents": 0,
       "_comment": "2026-11-28 (operator: 'wire your shadow band in'): hard entry gate from the /api/shadow expectancy scoreboard. A (side, 5c price band) cell with >= min_n settled rows and expectancy <= min_cents is REFUSED everywhere (lanes + every scanner booking). Proven non-payers refused: 0.90 NO -2.38c (n=164), 0.50 NO -2.90c (n=765), 0.30 NO -1.5c (n=92), 0.65 YES -1.65c (n=348). Proven payers pass: 0.65 NO +4.43c, 0.85 NO +3.95c, 0.55 YES +5.34c. Fail-open while the cache is cold."
     },
-    "taker_min_edge": 0.001,
     "whales": {
       "enabled": false
     },
