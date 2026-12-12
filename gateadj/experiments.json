@@ -4881,5 +4881,23 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "cap-expensive-entries-2026-12-12",
+    "opened_at": "2026-12-12T21:56:53.692Z",
+    "registered_at": "2026-12-12T21:56:53.776Z",
+    "hypothesis": "Loss asymmetry is real: since 18:00 gross wins +\\.67 vs gross losses -\\.13 (n=41, net -\\.46); wins avg 0.33, losses 0.58 - the book buys EXPENSIVE contracts (0.5-0.73 NOs) where a loss costs the premium and a win pays little. The config's own note: 'paying above 49c per contract LOST money even at 71% win'. Measured 24h: the 0.60-px NO cell was the worst in the book (n=60, wr 43%, -\\.51). Fix: runtime.max_price 0.78 -> 0.55 refuses the expensive-entry band while keeping the cheap NOs (0.30-0.55) that carry the measured edge",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1678,
+      "cpt": 0.010417540783097394,
+      "wr": 51.25148986889154,
+      "t": 0.876736636284919
+    },
+    "status": "open",
+    "evals": []
   }
 ]
