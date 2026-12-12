@@ -5,6 +5,7 @@
     "min_edge": 0,
     "max_price": 0.78,
     "min_price": 0.3,
+    "taker_min_edge": 0.05,
     "stop_loss": null,
     "max_exposure_pct": 0.99,
     "max_position_pct": 0.95,
