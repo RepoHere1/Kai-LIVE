@@ -1982,14 +1982,22 @@ async function activeQuote(lane) {
         const strikePx = Number(m.strike);
         if (fairYes >= 0.65 && m2.yes_bid != null) {
           if (spotPx < strikePx) continue;   // YES reversal rung - the tick will refuse it
-          scored.push({ m: m2, side: 'YES', edge: fairYes - m2.yes_bid });
+          scored.push({ m: m2, side: 'YES', edge: fairYes - m2.yes_bid, twoSided: m2.yes_ask != null });
         } else if (fairYes <= 0.35 && m2.no_bid != null) {
           if (spotPx > strikePx) continue;   // NO reversal rung - the tick will refuse it
-          scored.push({ m: m2, side: 'NO', edge: (1 - fairYes) - m2.no_bid });
+          scored.push({ m: m2, side: 'NO', edge: (1 - fairYes) - m2.no_bid, twoSided: m2.no_ask != null });
         }
       }
       if (scored.length) {
-        scored.sort((a, b) => b.edge - a.edge);
+        // PREFER FILLABLE (2026-12-12, gateadj prefer-fillable-2026-12-12). Measured: the book
+        // placed orders it could never fill - xrp_1h YES rested at 0.69 on a 0.69/0.90 book
+        // (21c spread) while the deep-favorite picker never looked at the two-sided near rungs.
+        // An order with no ask on its side can only rest and expire, so among equal-edge
+        // favorites prefer the one whose side has a real two-sided book (bid AND ask) - it can
+        // fill as maker and can be taken. One-sided rungs still qualify (operator law 2026-11-04:
+        // one real bid is tradable) - they are simply ranked after the fillable ones, so a lane
+        // is never starved. Edge still decides within each bucket.
+        scored.sort((a, b) => (Number(b.twoSided) - Number(a.twoSided)) || (b.edge - a.edge));
         // SOONER-EXPIRY TIE-BREAK (2026-12-12, gateadj sooner-expiry-2026-12-12; operator-approved
         // recommendation #6). The picker maximizes edge regardless of expiry, and every favorite
         // tonight locked capital into 6.8-day DEC1817 rungs while the same series lists hold hourly
