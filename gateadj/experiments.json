@@ -740,5 +740,23 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "confirmation-picker-2026-12-12",
+    "opened_at": "2026-12-12T00:37:52.860Z",
+    "registered_at": "2026-12-12T00:37:52.957Z",
+    "hypothesis": "THE LANE REDO. activeQuote aims every series lane at the rung CLOSEST to spot (min |log(S/K)|) - the coin-flip rung where fair~0.5 and the model's +/-10c error is the whole trade; measured tape 12-11/12: every loser was bought on that rung (NO 0.27-0.57), every winner sat on a rung with real distance. New picker: among fair-band rungs keep only real favorites (fair>=0.65 or <=0.35), overlay the live WS book, pick the best edge vs the side's bid; fall back to the old nearest-strike pick only when no favorite has a real book. Brain floor, alignment veto, momentum veto, dead zones, hour weights, sizing all still judge the pick - this only changes WHICH rung the lane looks at. Also: closed-trade rows now carry strike/sigma/horizon from the position (columns exist, stayed null) so distance cohorts become measurable",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1539,
+      "cpt": 0.022709963244988567,
+      "wr": 52.56660168940871,
+      "t": 1.8312539074067333
+    },
+    "status": "open",
+    "evals": []
   }
 ]

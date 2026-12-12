@@ -1892,17 +1892,56 @@ async function activeQuote(lane) {
       continue;
     }
     
-    // Pick closest to spot
-    let pick = fairMarkets[0];
+    // CONFIRMATION PICKER (2026-12-12, gateadj confirmation-picker-2026-12-12). THE LANE REDO.
+    // The old picker aimed every series lane at the rung CLOSEST to spot (min |log(S/K)|) -
+    // the coin-flip rung where fair~0.5, where the model's +/-10c error IS the whole trade,
+    // and where a slow grind carries spot straight through the strike. Measured tape
+    // 2026-12-11/12: every loser was bought on exactly that rung (NO 0.27-0.57 on strikes
+    // near or behind spot), while every winner sat on a rung with real distance (NO 0.58-0.70
+    // well above spot, YES 0.55+ well below). The brain never saw those rungs - the picker
+    // never offered them, so the prob floor and edge gate judged nothing but coin flips.
+    // New ranking: among fair-band rungs keep only real favorites (fair>=0.65 YES-favorite
+    // or <=0.35 NO-favorite), overlay the live WS book on each, pick the best EDGE vs the
+    // side's bid. Everything downstream still judges the pick - brain prob floor, strike-side
+    // alignment, momentum veto, dead zones, hour weights, sizing. This only changes WHICH
+    // rung the lane looks at. Fallback to the old nearest-strike pick when no favorite has
+    // a real book, so a lane is never starved by its own picker (no lane killing - law).
+    let pick = null;
+    let pickWhy = null;
     if (s && Number.isFinite(s.price)) {
-      let bestDiff = Infinity;
+      const scored = [];
       for (const m of fairMarkets) {
         if (m.strike == null) continue;
-        const d = Math.abs(Math.log(s.price / m.strike));
-        if (d < bestDiff) { bestDiff = d; pick = m; }
+        const m2 = quote_stream.apply(Object.assign({}, m));
+        const fairYes = Number(m.fair);
+        if (!(fairYes > 0)) continue;
+        if (fairYes >= 0.65 && m2.yes_bid != null) {
+          scored.push({ m: m2, side: 'YES', edge: fairYes - m2.yes_bid });
+        } else if (fairYes <= 0.35 && m2.no_bid != null) {
+          scored.push({ m: m2, side: 'NO', edge: (1 - fairYes) - m2.no_bid });
+        }
       }
-    } else {
-      pick = fairMarkets.slice().sort((a, b) => new Date(a.close_time) - new Date(b.close_time))[0];
+      if (scored.length) {
+        scored.sort((a, b) => b.edge - a.edge);
+        pick = scored[0].m;
+        pickWhy = 'favorite ' + scored[0].side + ' edge=' + scored[0].edge.toFixed(3) +
+          ' (best of ' + scored.length + ' rung' + (scored.length === 1 ? '' : 's') + ')';
+        log('pick_choice', { lane: lane.name, series, why: pickWhy, ticker: pick.ticker, fair: Number(Number(pick.fair).toFixed(4)) });
+      }
+    }
+    if (!pick) {
+      // Fallback: the old nearest-strike pick (gated downstream as always).
+      pick = fairMarkets[0];
+      if (s && Number.isFinite(s.price)) {
+        let bestDiff = Infinity;
+        for (const m of fairMarkets) {
+          if (m.strike == null) continue;
+          const d = Math.abs(Math.log(s.price / m.strike));
+          if (d < bestDiff) { bestDiff = d; pick = m; }
+        }
+      } else {
+        pick = fairMarkets.slice().sort((a, b) => new Date(a.close_time) - new Date(b.close_time))[0];
+      }
     }
     
     // Merge the live WS quote overlay into the pick. REST listings carry no
@@ -2290,6 +2329,10 @@ function bookLiveExit(pos, qty, exitPrice, feePerContract, reason) {
     fair_at_entry: pos.fair_at_entry != null ? pos.fair_at_entry : null,
     edge_at_entry: pos.edge_at_entry != null ? pos.edge_at_entry : null,
     kelly_fraction: pos.kelly_fraction != null ? pos.kelly_fraction : null,
+    // ANATOMY (2026-12-12, same gateadj): see closeLivePosition.
+    strike: pos.strike != null ? pos.strike : null,
+    sigma_per_sec: pos.sigma_per_sec != null ? pos.sigma_per_sec : null,
+    horizon: pos.horizon != null ? pos.horizon : null,
     exit_reason: reason, result: '', source: 'live',
     hold_seconds: Math.round((Date.now() - new Date(pos.opened).getTime()) / 1000),
     exit_timestamp: new Date().toISOString(), opened: pos.opened, order_id: pos.order_id || null,
@@ -2373,6 +2416,13 @@ function closeLivePosition(pos, exitPrice, reason, result) {
     fair_at_entry: pos.fair_at_entry != null ? pos.fair_at_entry : null,
     edge_at_entry: pos.edge_at_entry != null ? pos.edge_at_entry : null,
     kelly_fraction: pos.kelly_fraction != null ? pos.kelly_fraction : null,
+    // ANATOMY (2026-12-12, gateadj confirmation-picker-2026-12-12): strike/sigma/horizon
+    // were persisted as NULL on every settled row even though the position carries them
+    // from the order meta - the ledger could not be replayed by distance-to-strike, which
+    // is exactly the cohort axis the winners and losers split on. Copy them through.
+    strike: pos.strike != null ? pos.strike : null,
+    sigma_per_sec: pos.sigma_per_sec != null ? pos.sigma_per_sec : null,
+    horizon: pos.horizon != null ? pos.horizon : null,
     // Fill quality tracking
     bid_at_entry: pos.bid_at_entry,
     ask_at_entry: pos.ask_at_entry,
