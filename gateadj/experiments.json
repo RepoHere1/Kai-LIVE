@@ -1697,5 +1697,23 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "lane-cap-rebalance-2026-12-12",
+    "opened_at": "2026-12-12T04:47:04.739Z",
+    "registered_at": "2026-12-12T04:47:04.796Z",
+    "hypothesis": "Size each lane by its OWN current record, cut losers to evidence floor, size the proven winners up. Measured windows (trading.db): LOSERS - btc_updown last24h wr 37.2% -\\.80 (-\\.02 all-time 200) -> cut 0.03->0.02; hyperliquid_updown last24h wr 38.5% -\\.44 (-\\.76 all-time) -> cut 0.03->0.02; already floored: btc_1h 0.02, xrp_1h 0.02. WINNER UNDER-SIZED - eth_1h_updown all-time last200 n=200 wr 56.1% +\\.63, last200 window +\\.70 at +23.7c/ct (n=62) but sits at the global 0.03 floor -> raise to 0.055 (its own half-Kelly-class evidence, below eth_updown's 0.083 ceiling). eth_updown (+\\.6 last200, +\\.55/24h) stays the largest at 0.083. This is the size-law discipline the config already describes ('raise a lane only when its OWN measured edge rises'); NO lane is retired",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1564,
+      "cpt": 0.02106178608314413,
+      "wr": 52.49360613810742,
+      "t": 1.7111438997591886
+    },
+    "status": "open",
+    "evals": []
   }
 ]
