@@ -4517,5 +4517,23 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "direction-fix-2026-12-12",
+    "opened_at": "2026-12-12T20:39:06.976Z",
+    "registered_at": "2026-12-12T20:39:07.034Z",
+    "hypothesis": "Operator approved the direction rebuild. The core: the book trades NO in a rising tape and loses (measured 136 NO / 0 YES in 12h; 13/14 last closes losses, all NO). The tape-alignment guard (momentum veto at 0.15 sigma + trend-conditional alignment) IS the direction logic - it refuses the side driving against the tape. It was turned OFF for the max-volume experiment; re-enabling it restores 'trade with the tape, not against it'. Keeps the sharpened 0.15-sigma threshold. Reduces volume - that is the honest cost of not fighting the trend",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1666,
+      "cpt": 0.011278891617069284,
+      "wr": 51.380552220888354,
+      "t": 0.9455822054112762
+    },
+    "status": "open",
+    "evals": []
   }
 ]
