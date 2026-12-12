@@ -3620,5 +3620,23 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "risk-off-edge-halt-2026-12-12",
+    "opened_at": "2026-12-12T11:36:54.630Z",
+    "registered_at": "2026-12-12T11:36:54.683Z",
+    "hypothesis": "Account fell from ~120 to 90.35 across a one-directional up-tape while the book is NO-dominant. Measured: last 14 closes 13 losses, all NO settling yes (sum -\\.66); the sharpened trend veto still leaks on flat ticks. Operator instruction: quit losing money. Action: raise runtime.min_edge above runtime.max_edge (0.30 > 0.25) so NO entry clears both gates - new entries halt while open positions settle. Price-based and fully reversible (set min_edge back to 0.10 to resume); no lane killed, no hour blocked, server stays up, evidence keeps flowing",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1617,
+      "cpt": 0.013234776397054688,
+      "wr": 51.70068027210884,
+      "t": 1.0911128647661963
+    },
+    "status": "open",
+    "evals": []
   }
 ]
