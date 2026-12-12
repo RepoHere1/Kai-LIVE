@@ -3602,5 +3602,23 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "trend-veto-sharp-2026-12-12",
+    "opened_at": "2026-12-12T11:25:17.470Z",
+    "registered_at": "2026-12-12T11:25:17.525Z",
+    "hypothesis": "The trend veto's 0.5-sigma bar is too loose for a slow grind. Measured: the last 14 closes are 13 losses, EVERY ONE a NO that settled 'yes' as the market rose through every strike all day (btc/eth/xrp/hype NO at 0.28-0.76, res=yes), summed -\\.66 - entries taken on the flat/down ticks of a persistent up-move. Fix: sharpen the long-window threshold 0.5->0.15 sigma (both the momentum veto and the trend-conditional reversal veto), so the counter-trend side is refused on any move larger than ~15% of the expected window move. Catches the grind; shadow-first; fail open on short history",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1617,
+      "cpt": 0.013234776397054688,
+      "wr": 51.70068027210884,
+      "t": 1.0911128647661963
+    },
+    "status": "open",
+    "evals": []
   }
 ]

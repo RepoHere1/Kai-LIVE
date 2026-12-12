@@ -2771,7 +2771,7 @@ async function engineTick() {
         const ref = pts.find(p => p.t >= nowMs - longSec * 1000) || (pts.length ? pts[0] : null);
         if (ref && ref.p > 0 && (nowMs - ref.t) >= longSec * 1000 * 0.6 && perSec) {
           const momL = (s.price - ref.p) / ref.p;
-          const driftL = 0.5 * perSec * Math.sqrt(Math.max(60, (nowMs - ref.t) / 1000));
+          const driftL = 0.15 * perSec * Math.sqrt(Math.max(60, (nowMs - ref.t) / 1000));
           trendAgainst = (side === 'NO' && momL > driftL) || (side === 'YES' && momL < -driftL);
         }
       } catch (e) { }
@@ -2823,7 +2823,13 @@ async function engineTick() {
         }
         if (!veto && _ref && _ref.p > 0 && (_nowMs - _ref.t) >= _longSec * 1000 * 0.6) {
           const momL = (s.price - _ref.p) / _ref.p;
-          const driftL = 0.5 * perSec * Math.sqrt(Math.max(60, (_nowMs - _ref.t) / 1000));
+          // THRESHOLD 0.5 -> 0.15 (2026-12-12, gateadj trend-veto-sharp-2026-12-12). The 0.5*sigma
+          // bar was too loose for a slow grind: measured the last 14 closes as 13 losses, every one
+          // a NO that settled 'yes' as the market rose through every strike all day - entries taken
+          // on the flat/down ticks of a persistent up-move. A 3x sharper bar refuses the counter-
+          // trend side on any move larger than ~15% of the expected window move, which catches the
+          // grind. Shadow-first preserved; fail open on short history.
+          const driftL = 0.15 * perSec * Math.sqrt(Math.max(60, (_nowMs - _ref.t) / 1000));
           if ((side === 'NO' && momL > driftL) || (side === 'YES' && momL < -driftL)) {
             veto = true;
             vetoWhy = 'trend(' + Math.round((_nowMs - _ref.t) / 1000) + 's) mom=' + momL.toFixed(4) + ' vs drift ' + driftL.toFixed(4);
