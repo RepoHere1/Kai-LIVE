@@ -2639,12 +2639,22 @@ async function saveConfig() {
   $('configStatus').textContent = d.ok ? 'saved ' + (d.updated || []).length + ' field(s)' : 'error';
 }
 async function loadLogs() {
-  const n = $('logLines').value || 100;
-  const r = await fetch('/api/logs?lines=' + encodeURIComponent(n)).then(r => r.json());
+  const n = Number($('logLines').value) || 100;
+  // TRADE FEED FIX (2026-12-12). The book logs picks every tick (pick_model/pick_choice fire
+  // hundreds of times a minute per lane), so the last N raw lines NEVER contained a live_close
+  // or live_fill - the feed looked empty ("there are no trades") while the account was trading
+  // hard (23 orders / 12 fills in 3h measured). Fetch a deep window and keep only the money
+  // events so the GREEN/RED closes and cyan fills are actually visible.
+  const r = await fetch('/api/logs?lines=' + encodeURIComponent(Math.max(n, 900))).then(r => r.json());
   const logOutput = $('logOutput');
+  const CASH_KINDS = new Set(['live_close', 'live_fill', 'live_order_placed', 'live_order_done',
+    'live_order_rejected', 'live_order_cancel_sent', 'taker_favorite', 'sour_order_cancelled',
+    'position_close', 'trade_closed', 'shadow_settled', 'shadow_spot_settled', 'drawdown_brake',
+    'live_entry', 'live_positions_error', 'live_order_error']);
   const formatted = (r.lines || []).map(line => {
     try {
       const obj = JSON.parse(line);
+      if (!CASH_KINDS.has(obj.kind)) return null;
       // RED/GREEN coloring (2026-12-10, truth fix): red/green = REAL CASH ONLY.
       // live_close (real settlement) and live_fill (real money moved) were invisible here
       // while paper shadows wore the win colors - the reason the feed could not be trusted.
@@ -2671,9 +2681,9 @@ async function loadLogs() {
         return `<span style="color:${color};font-weight:bold">${symbol} ${outcome}</span> ${details} <span style="color:${color};font-weight:bold">${pnlStr}</span> ${strategyTag}`;
       }
       return line;
-    } catch (e) { return line; }
-  });
-  logOutput.innerHTML = formatted.length ? formatted.join('<br>') : 'No log files yet.';
+    } catch (e) { return null; }
+  }).filter(Boolean).slice(0, n);
+  logOutput.innerHTML = formatted.length ? formatted.join('<br>') : 'No cash events in the window yet.';
   logOutput.style.lineHeight = '1.6';
 }
 
