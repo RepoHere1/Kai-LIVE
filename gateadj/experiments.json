@@ -1769,5 +1769,23 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "align-veto-trend-conditional-2026-12-12",
+    "opened_at": "2026-12-12T05:28:21.223Z",
+    "registered_at": "2026-12-12T05:28:21.274Z",
+    "hypothesis": "The blanket reversal ban shipped tonight is measured too broad by its OWN shadow rows (2h): refused reversals net roughly break-even-to-positive, split clearly - cheap YES reversals paid (btc +0.88, eth +1.67, hype +1.09), eth/hype NO reversals paid (+0.80/+0.74), only btc_updown NO (-1.10) and xrp_updown NO (-1.55) lost, and both of those were taken during the rally which the momentum/trend veto already refuses. So the blanket ban re-refuses trades the trend veto handles, while cutting paying chop reversals - and it darkened the book (five lanes idle at the 05:30 boundary, no orders for minutes). Fix: refuse a reversal ONLY when the LONG trend confirms spot is driving away from the strike (veto_long_sec window), fail open when history is short (the veto must be earned by evidence). Still shadow-first - every refusal books rev_sh",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1565,
+      "cpt": 0.021303919127180458,
+      "wr": 52.52396166134185,
+      "t": 1.7315873294181283
+    },
+    "status": "open",
+    "evals": []
   }
 ]

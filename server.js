@@ -2739,8 +2739,32 @@ async function engineTick() {
     if (q.strike != null && s.price != null && Number(q.strike) > 0) {
       const reversal = (side === 'NO' && s.price > Number(q.strike)) ||
                        (side === 'YES' && s.price < Number(q.strike));
-      if (reversal) {
-        ls.skips++; ls.last_skip = 'strike-side alignment: ' + side + ' on a rung spot has already crossed (' + lane.spot + ' ' + s.price + ' vs strike ' + q.strike + ')';
+      // TREND-CONDITIONAL ALIGNMENT (2026-12-12, gateadj align-veto-trend-conditional-2026-12-12).
+      // This veto shipped tonight (strike-side-shadow-2026-12-12) as a BLANKET reversal ban, and
+      // by its own design its shadow rows judge it. Two hours later they do: the refused
+      // reversals net NEGATIVE-to-small, and the split is clear - cheap YES reversals paid
+      // (+0.88/+1.67/+1.09 across btc/eth/hype), eth and hype NO reversals paid (+0.80/+0.74),
+      // while only btc_updown NO (-1.10) and xrp_updown NO (-1.55) lost - and those two were
+      // taken DURING the rally, which the momentum/trend veto below already refuses. A blanket
+      // ban therefore cuts paying chop reversals to re-refuse trades the trend veto handles.
+      // Retire it where it is not earning: refuse a reversal ONLY when the LONG trend confirms
+      // spot is driving away from the strike (veto_long_sec). Fail open when history is short -
+      // the veto must be earned by evidence, not assumed. Shadow-first still: every refusal
+      // books a rev_sh row, so if this relaxation is wrong the rows say so.
+      let trendAgainst = false;
+      try {
+        const pts = Array.isArray(s.points) ? s.points : [];
+        const nowMs = Date.now();
+        const longSec = Number(state.runtime.veto_long_sec) > 0 ? Number(state.runtime.veto_long_sec) : 900;
+        const ref = pts.find(p => p.t >= nowMs - longSec * 1000) || (pts.length ? pts[0] : null);
+        if (ref && ref.p > 0 && (nowMs - ref.t) >= longSec * 1000 * 0.6 && perSec) {
+          const momL = (s.price - ref.p) / ref.p;
+          const driftL = 0.5 * perSec * Math.sqrt(Math.max(60, (nowMs - ref.t) / 1000));
+          trendAgainst = (side === 'NO' && momL > driftL) || (side === 'YES' && momL < -driftL);
+        }
+      } catch (e) { }
+      if (reversal && trendAgainst) {
+        ls.skips++; ls.last_skip = 'strike-side alignment (trend): ' + side + ' on a crossed rung spot is still moving away from (' + lane.spot + ' ' + s.price + ' vs strike ' + q.strike + ')';
         try {
           CALIB.shadowOpen({ ticker: q.ticker, side, strategy: lane.name + '_rev_sh',
             claimed: result.fair != null ? result.fair : null, price,
