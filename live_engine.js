@@ -1616,6 +1616,7 @@ function pendingExposure() {
         await kalshi.cancelOrderV2(worstSour.rec.order_id, worstSour.rec.ticker);
         worstSour.rec.status = 'cancelling';
         worstSour.rec.cancel_sent_at = Date.now();
+        worstSour.rec.sour_cancel = true;   // deliberate kill - excluded from unfilled shadows
         log('sour_order_cancelled', {
           lane: worstSour.rec.lane, ticker: worstSour.rec.ticker, side: worstSour.rec.side,
           order_price: worstSour.rec.price, fair_at_entry: worstSour.rec.meta.fair,
@@ -1626,6 +1627,28 @@ function pendingExposure() {
         log('sour_order_cancel_error', { order_id: worstSour.rec.order_id, error: String(e.message || e).slice(0, 240) });
       }
     }
+    // SHADOW UNFILLED ENTRIES (2026-12-12, gateadj unfilled-shadow-2026-12-12; operator-approved
+    // recommendation #3). Measured since the picker redo: 49 orders, 31% fill rate - the
+    // high-edge favorites rested at the bid and expired while the market ran away, and nothing
+    // recorded what those orders would have paid. Every expired-unfilled entry now becomes a
+    // shadow at the price we were willing to pay; the settled rows price the fill-rate gap in
+    // cents and grade the taker-mode decision with real evidence instead of guesses.
+    const shadowUnfilled = (rec) => {
+      try {
+        if (!deps.shadowOpen || !rec || rec.kind !== 'entry' || Number(rec.filled) > 0 || rec.sour_cancel) return;   // sour_cancel: deliberate kill, not a fill-rate loss
+        const close = rec.meta && rec.meta.close_time ? new Date(rec.meta.close_time).getTime() : null;
+        if (close != null && close - Date.now() < 30 * 1000) return;   // market gone: nothing left to settle
+        deps.shadowOpen({
+          ticker: rec.ticker, strategy: rec.lane + '_unfilled_sh', side: rec.side || 'NO',
+          claimed: rec.meta && rec.meta.fair != null ? rec.meta.fair : null,
+          price: rec.price,
+          sigma: rec.meta ? rec.meta.sigma : null,
+          tau: close != null ? Math.max(0, (close - Date.now()) / 1000) : null,
+          strike: rec.meta ? rec.meta.strike : null,
+          spot: (deps.spotPrice && rec.meta && rec.meta.spot_product) ? deps.spotPrice(rec.meta.spot_product) : null,
+        });
+      } catch (e) { /* a shadow must never block the order lifecycle */ }
+    };
     for (const rec of pendingEntries()) {
       try {
         const o = await currentOrder(rec);
@@ -1637,11 +1660,13 @@ function pendingExposure() {
             rec.status = 'done';
             rec.final_status = o.status || 'cancel_unconfirmed';
             log('live_order_done', { lane: rec.lane, ticker: rec.ticker, order_id: rec.order_id, filled: rec.filled, status: rec.final_status });
+            shadowUnfilled(rec);
           }
         } else if (isCancelled(o.status) || o.status === 'executed' || o.remaining <= 0) {
           rec.status = 'done';
           rec.final_status = o.status || 'filled';
           log('live_order_done', { lane: rec.lane, ticker: rec.ticker, order_id: rec.order_id, filled: rec.filled, status: rec.final_status });
+          shadowUnfilled(rec);
         } else if (ageMs > rec.ttl_ms) {
           await kalshi.cancelOrderV2(rec.order_id, rec.ticker);
           rec.status = 'cancelling';

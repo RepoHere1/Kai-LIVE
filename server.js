@@ -1495,6 +1495,7 @@ const marketCache = new Map(); // series -> { at, market, source, error, markets
 // anything, and every quote aged past MAX_AGE_MS=15s. Measured: LIVE good_pct 5.53%, last_good 390s
 // old, lanes refusing on freshness -> zero entries. One promise per series, shared by all callers.
 const marketInflight = new Map();
+const marketForcedAt = new Map(); // series -> last forced-refresh ts (rollover rescue rate limit)
 
 for (const p of SPOT_PRODUCTS) spot[p] = { price: null, points: [], source: 'Coinbase Exchange (api.exchange.coinbase.com)', product: p, fresh_ticks: 0, stale_frames: 0, duplicate_frames: 0, rejected: 0 };
 
@@ -1684,7 +1685,7 @@ async function fetchOptionsChain(series) {
   }
 }
 
-async function marketsForSeries(series, limit) {
+async function marketsForSeries(series, limit, opts) {
   // ONE CACHE ENTRY PER SERIES (2026-12-03, item 5 "quiet the live key").
   // The key used to be series + ':' + limit, so the SAME series was fetched three or four
   // times inside a single 30s window - once for a depth-5 scan, once for depth-12, once for a
@@ -1712,6 +1713,22 @@ async function marketsForSeries(series, limit) {
     // mismatch inside that window the cached list is served (lanes can work with fewer markets).
     if (hit) hit.maxWant = Math.max(hit.maxWant || 0, want);   // remember the deepest anyone asked
     if (hit && age < 2000) return hit;
+    // FORCED REFRESH (2026-12-12, gateadj rollover-rescue-2026-12-12; operator-approved
+    // recommendation #4). At a 15m rollover the LIVE list swaps to the new window, but a
+    // 120s-old cache still holds only the just-closed contract - every lane on that series
+    // then goes dark with 'no coherent open market' until the TTL expires, measured as
+    // simultaneous no-coherent skips on four 15m lanes while fills kept coming minutes
+    // apart. activeQuote calls with opts.force when its cached list yields ZERO usable
+    // rows; the forced path is rate-limited to one refresh per series per 10s so a
+    // genuinely empty series can not turn the rescue into a refetch storm. Steady state
+    // (a live, usable list) never pays for this - the TTL logic below is untouched.
+    if (opts && opts.force) {
+      const lastForce = marketForcedAt.get(series) || 0;
+      if (Date.now() - lastForce < 10000) return hit;
+      marketForcedAt.set(series, Date.now());
+    } else if (age < ttl) {
+      return hit;
+    }
     // DEPTH IS NOT A REASON TO REFETCH (2026-12-09) - THE 2-SECOND FLOOR ABOVE WAS NOT ENOUGH.
     // The ladder lanes declare deep:300 while a shallow scan may have filled the cache, so the depth
     // test below failed and every ladder lane refetched IMMEDIATELY - the cache was bypassed rather
@@ -1722,8 +1739,8 @@ async function marketsForSeries(series, limit) {
     // until its TTL expires; the deepest depth anyone asked for is remembered (maxWant) and used for
     // the next real fetch, so depth is still honoured - just not by spending a 50-token read every
     // two seconds. Market lists are static within a minute, so serving a slightly shallower list for
-    // up to 120s costs nothing and buys back the whole queue.
-    if (age < ttl) return hit;
+    // up to 120s costs nothing and buys back the whole queue. (The age<ttl return itself moved
+    // into the force/else above so a forced refresh can not be swallowed by it.)
   }
   const fetchLimit = Math.max(want, (hit && hit.maxWant) || 0, (hit && hit.limit) || 0);
   // ONE fetch per series at a time; concurrent callers await the same promise (see marketInflight).
@@ -1814,7 +1831,7 @@ async function activeQuote(lane) {
     // strikes (evidence: KXBTCD had 200 open markets, 32 within 2% of spot,
     // while the engine saw 8 strikes 9% away). Ladder lanes fetch deep so the
     // fair-value filter can pick the near-spot rung. (Ported from Mirror b8014e1.)
-    const res = await marketsForSeries(series, lane.deep || 8);
+    let res = await marketsForSeries(series, lane.deep || 8);
     const s = lane.spot ? spot[lane.spot] : null;
     const perSec = s ? perSecondVol(lane.spot, 900) : null;
     // EXPIRED ROWS ARE NOT CANDIDATES (2026-12-07, btc_updown's rollover blackout). Kalshi leaves a
@@ -1823,9 +1840,24 @@ async function activeQuote(lane) {
     // fair stays 0.5 (the tau>20 guard fails), the >=60s filter then drops it, and the 15m lane idles
     // through every rollover while the NEXT contract is already listed. Rows that cannot be traded
     // are removed before the pick so the selection sees the live contract.
-    const nowMs = Date.now();
-    const usable = (res.markets || []).filter(m => m.status !== 'finalized' && m.result === ''
-      && m.close_time && (new Date(m.close_time).getTime() - nowMs) > 0);
+    const usableFrom = (r) => {
+      const now = Date.now();
+      return (r.markets || []).filter(m => m.status !== 'finalized' && m.result === ''
+        && m.close_time && (new Date(m.close_time).getTime() - now) > 0);
+    };
+    let usable = usableFrom(res);
+    // ROLLOVER RESCUE (2026-12-12, gateadj rollover-rescue-2026-12-12; operator-approved
+    // recommendation #4). A 120s-old cached list at rollover holds only the just-closed
+    // contract, so usable=0 here even though the fresh LIVE read already lists the new
+    // window (measured at a 15m boundary: fresh raw=1 usable=1 while the cached row was
+    // the closed one). When the cached list has nothing usable and is >5s old, force one
+    // refresh (marketsForSeries rate-limits forced reads to one per series per 10s); if
+    // the fresh read is also empty the gap is real API state and the lane idles honestly.
+    if (!usable.length && res.source !== 'error' && (Date.now() - (res.at || 0)) > 5000) {
+      res = await marketsForSeries(series, lane.deep || 8, { force: true });
+      usable = usableFrom(res);
+      if (usable.length) log('pick_rollover_rescued', { lane: lane.name, series, got: (res.markets || []).length });
+    }
     // INSTRUMENTATION (2026-12-07, log-only). This branch used to `continue` silently, so a whole
     // class of refusals surfaced as the generic "no coherent open market" and cost hours of guessing.
     if (!usable.length) {
@@ -1908,6 +1940,7 @@ async function activeQuote(lane) {
     // a real book, so a lane is never starved by its own picker (no lane killing - law).
     let pick = null;
     let pickWhy = null;
+    const spreadMax = state.runtime.max_spread || 0.02;
     if (s && Number.isFinite(s.price)) {
       const scored = [];
       for (const m of fairMarkets) {
@@ -1915,6 +1948,17 @@ async function activeQuote(lane) {
         const m2 = quote_stream.apply(Object.assign({}, m));
         const fairYes = Number(m.fair);
         if (!(fairYes > 0)) continue;
+        // SPREAD-SANE SCORING (2026-12-12, gateadj spread-sane-picker-2026-12-12; operator-approved
+        // recommendation #5). A candidate whose yes book is two-sided and wider than max_spread dies
+        // at the tick's wide-spread gate the moment activeQuote hands it back - measured:
+        // hyperliquid_1h stuck 2.2h+ on 'wide spread 0.580' every tick while 210 hourly KXHYPE rungs
+        // with real books sat unscored behind one wide far rung. Skip such candidates HERE so the
+        // picker can offer the next favorite instead of a dead one. One-sided books (a single real
+        // bid, no ask) still qualify: operator law 2026-11-04, one real bid is tradable - we post
+        // maker at it. This refuses candidates the tick would have refused anyway; it never
+        // starves a lane (the fallback below still returns a rung when nothing scores).
+        const tooWide = m2.yes_ask != null && m2.yes_bid != null && (m2.yes_ask - m2.yes_bid) > spreadMax;
+        if (tooWide) continue;
         if (fairYes >= 0.65 && m2.yes_bid != null) {
           scored.push({ m: m2, side: 'YES', edge: fairYes - m2.yes_bid });
         } else if (fairYes <= 0.35 && m2.no_bid != null) {
@@ -1923,22 +1967,50 @@ async function activeQuote(lane) {
       }
       if (scored.length) {
         scored.sort((a, b) => b.edge - a.edge);
-        pick = scored[0].m;
-        pickWhy = 'favorite ' + scored[0].side + ' edge=' + scored[0].edge.toFixed(3) +
+        // SOONER-EXPIRY TIE-BREAK (2026-12-12, gateadj sooner-expiry-2026-12-12; operator-approved
+        // recommendation #6). The picker maximizes edge regardless of expiry, and every favorite
+        // tonight locked capital into 6.8-day DEC1817 rungs while the same series lists hold hourly
+        // DEC1123 and 19h DEC1217 rungs with books (measured: 3 expiries live per series, 72-210
+        // rungs each). Among favorites within 2c edge of the top pick, prefer the soonest
+        // close_time: settlement tonight recycles capital and feeds the court settled rows
+        // hours-to-days sooner, and a shorter horizon shrinks the model's own vol-error term
+        // (sigma*sqrt(tau)) instead of compounding it across a week. 2c of a 12-23c edge is
+        // model noise; 6.8 days of lockup is not.
+        let best = scored[0];
+        const topEdge = scored[0].edge;
+        let bestCt = new Date(best.m.close_time).getTime() || Infinity;
+        for (let i = 1; i < scored.length; i++) {
+          const c = scored[i];
+          if (topEdge - c.edge > 0.02) break;   // sorted by edge: the rest lose by more than the tie band
+          const cCt = new Date(c.m.close_time).getTime() || Infinity;
+          if (cCt < bestCt) { best = c; bestCt = cCt; }
+        }
+        pick = best.m;
+        pickWhy = 'favorite ' + best.side + ' edge=' + best.edge.toFixed(3) +
           ' (best of ' + scored.length + ' rung' + (scored.length === 1 ? '' : 's') + ')';
-        log('pick_choice', { lane: lane.name, series, why: pickWhy, ticker: pick.ticker, fair: Number(Number(pick.fair).toFixed(4)) });
+        log('pick_choice', { lane: lane.name, series, why: pickWhy, ticker: pick.ticker, fair: Number(Number(pick.fair).toFixed(4)), close_time: pick.close_time });
       }
     }
     if (!pick) {
       // Fallback: the old nearest-strike pick (gated downstream as always).
+      // SPREAD-AWARE (2026-12-12, gateadj spread-sane-picker-2026-12-12): prefer the nearest
+      // rung whose book would NOT die at the tick's wide-spread gate; when none qualifies, the
+      // pure nearest-strike rung is returned exactly as before. Never starves (operator law).
       pick = fairMarkets[0];
       if (s && Number.isFinite(s.price)) {
-        let bestDiff = Infinity;
+        const tradeable = (mm) => {
+          const qq = quote_stream.apply(Object.assign({}, mm));
+          return !(qq.yes_ask != null && qq.yes_bid != null && (qq.yes_ask - qq.yes_bid) > spreadMax);
+        };
+        let bestDiffAny = Infinity, pickAny = fairMarkets[0];
+        let bestDiffOk = Infinity, pickOk = null;
         for (const m of fairMarkets) {
           if (m.strike == null) continue;
           const d = Math.abs(Math.log(s.price / m.strike));
-          if (d < bestDiff) { bestDiff = d; pick = m; }
+          if (d < bestDiffAny) { bestDiffAny = d; pickAny = m; }
+          if (d < bestDiffOk && tradeable(m)) { bestDiffOk = d; pickOk = m; }
         }
+        pick = pickOk || pickAny;
       } else {
         pick = fairMarkets.slice().sort((a, b) => new Date(a.close_time) - new Date(b.close_time))[0];
       }
@@ -2078,8 +2150,8 @@ async function liveAccountPayload() {
   };
 }
 
-async function openLivePosition(lane, q, side, price, fair, edge, sigma) {
-  return LO.openEntry(lane, q, side, price, fair, edge, sigma);
+async function openLivePosition(lane, q, side, price, fair, edge, sigma, opts) {
+  return LO.openEntry(lane, q, side, price, fair, edge, sigma, opts);
 }
 
 // POSITION RECONCILER (2026-12-08, found chasing a "missing $3.51").
@@ -2570,7 +2642,11 @@ async function engineTick() {
   for (const lane of list) {
     const ls = laneState(lane.name);
     if (!ls.running) continue;
-    ls.last_tick = new Date().toISOString();
+    // HEARTBEAT HONESTY (2026-12-12, gateadj spread-sane-picker-2026-12-12): heartbeat used to
+    // stamp only when a tick reached brain.evaluate, so a lane refusing early every tick looked
+    // frozen (hyperliquid_1h showed a 2.2h-stale heartbeat while it was ticking and refusing at
+    // 'wide spread'). Stamping at loop entry makes staleness mean the LOOP is dead, not the pick.
+    ls.last_tick = ls.heartbeat = new Date().toISOString();
     const act = await activeQuote(lane);
     ls.last_series = act.series;
     if (!act.quote) { ls.skips++; ls.last_skip = act.error || 'no quotable market'; continue; }
@@ -2795,7 +2871,39 @@ async function engineTick() {
     // Enforce: operator's last button push is absolute law.
     OPERATOR_LAW.enforce('engineTick mid-tick check', { lane: lane.name, running: ls.running });
     if (!ls.running) { ls.skips++; ls.last_skip = 'operator stop (mid-tick)'; continue; }
-    const opened = await openLivePosition(lane, q, side, price, fair, result.edge, perSec);
+    // TAKER MODE FOR HIGH-EDGE FAVORITES (2026-12-12, gateadj taker-favorites-2026-12-12;
+    // operator-approved recommendation #2). Measured since the picker redo: 49 orders, 31%
+    // fill rate - 34 high-edge favorites rested at the bid and expired while the market ran
+    // away; every saved cent cost the whole trade. When the brain's pick is a confirmation
+    // favorite (YES fair>=0.65 / NO fair<=0.35) and the edge NET OF PAYING THE ASK clears
+    // runtime.taker_min_edge (default 0.05; set 0 to disable without a restart), pay the
+    // ask with an immediate-or-cancel order instead of resting at the bid. The max_price
+    // band is re-checked AT THE ASK - the band gates what we pay, and the ask can sit above
+    // it. Taker fee ~1.5c at 0.70 plus the spread already inside the ask, against a 12-23c
+    // model edge. Every other gate above judged the candidate; this only changes HOW the
+    // approved trade is paid for. The unfilled-shadow cohort (unfilled-shadow-2026-12-12)
+    // grades whether maker patience would have been cheaper.
+    const _favFair = Number(fair);
+    const _isFavorite = (side === 'YES' && Number.isFinite(_favFair) && _favFair >= 0.65)
+      || (side === 'NO' && Number.isFinite(_favFair) && _favFair <= 0.35);
+    let entryPrice = price;
+    let entryEdge = result.edge;
+    let entryOpts = null;
+    if (_isFavorite) {
+      const _takerMin = Number.isFinite(Number(state.runtime.taker_min_edge)) ? Number(state.runtime.taker_min_edge) : 0.05;
+      const _ask = side === 'YES' ? q.yes_ask : q.no_ask;
+      if (_takerMin > 0 && _ask != null && _ask > 0 && _ask < 1) {
+        const _fairSide = side === 'YES' ? _favFair : 1 - _favFair;
+        const _askEdge = Number((_fairSide - _ask).toFixed(4));
+        if (_askEdge >= _takerMin && _ask < maxPrice && _ask >= minPrice) {
+          entryPrice = _ask;
+          entryEdge = _askEdge;
+          entryOpts = { taker: true };
+          log('taker_favorite', { lane: lane.name, ticker: q.ticker, side, bid: price, ask: _ask, ask_edge: _askEdge, fair: _favFair });
+        }
+      }
+    }
+    const opened = await openLivePosition(lane, q, side, entryPrice, fair, entryEdge, perSec, entryOpts);
     if (opened) { ls.last_entry_at = Date.now(); ls.pending_edge = null; }
   }
 }
@@ -5805,6 +5913,52 @@ async function runAllNoLive() {
     if (entryPx < entryFloor) {
       noLsX.skips++; noLsX.last_skip = 'entry floor at bid ' + entryPx + ' < ' + entryFloor.toFixed(2);
       continue;
+    }
+    // STRIKE-SIDE ALIGNMENT + MOMENTUM VETO (2026-12-12, gateadj all-no-alignment-2026-12-12;
+    // operator-approved recommendation #1). The series lanes have refused reversal rungs since
+    // tonight's redo; this scanner bypassed both checks (its CALIB gate was removed 2026-12-09:
+    // "never skip the trade") and became the book's only losing cohort: n=5, -$1.56, 20% wr -
+    // it bought NO @0.55-0.62 on 15m rungs spot had already crossed, trades the series lanes
+    // are forbidden to touch. Same rules, same shadow-first discipline: refuse live, shadow the
+    // refusal, settled rows judge. Per-candidate only - never a lane or hour gate (operator law).
+    const _side = r.side === 'YES' ? 'YES' : 'NO';
+    const _strike = q.strike != null ? Number(q.strike) : (r.strike != null ? Number(r.strike) : null);
+    const _spotFeed = r.spot_product ? spot[r.spot_product] : null;
+    const _spotPx = _spotFeed && Number.isFinite(_spotFeed.price) ? _spotFeed.price : null;
+    if (_strike != null && _strike > 0 && _spotPx != null) {
+      const reversal = (_side === 'NO' && _spotPx > _strike) || (_side === 'YES' && _spotPx < _strike);
+      if (reversal) {
+        noLsX.skips++; noLsX.last_skip = 'strike-side alignment: ' + _side + ' on a rung spot has already crossed (' + (r.spot_product || '?') + ' ' + _spotPx + ' vs strike ' + _strike + ')';
+        try {
+          CALIB.shadowOpen({
+            ticker: r.market_id, side: _side, strategy: 'all_no_markets_rev_sh',
+            claimed: r.fair != null ? r.fair : null, price: entryPx,
+            sigma: r.sigma != null ? r.sigma : null, tau: r.tau != null ? r.tau : null, strike: _strike, spot: _spotPx,
+            gate: CALIB.gate({ ticker: r.market_id, side: _side, strategy: 'all_no_markets_rev_sh', claimed: r.fair, price: entryPx, minEdge: 0 }),
+          });
+        } catch (e) { }
+        continue;
+      }
+    }
+    if (_spotFeed && Array.isArray(_spotFeed.points) && _spotFeed.points.length >= 61) {
+      const _perSec = perSecondVol(r.spot_product, 900);
+      if (_perSec) {
+        const _mom = (_spotPx - _spotFeed.points[_spotFeed.points.length - 61].p) / _spotFeed.points[_spotFeed.points.length - 61].p;
+        const _drift = 0.5 * _perSec * Math.sqrt(60);
+        const veto = (_side === 'NO' && _mom > _drift) || (_side === 'YES' && _mom < -_drift);
+        if (veto) {
+          noLsX.skips++; noLsX.last_skip = 'momentum veto: ' + _side + ' driving against its strike (mom=' + _mom.toFixed(4) + ' vs drift ' + _drift.toFixed(4) + ')';
+          try {
+            CALIB.shadowOpen({
+              ticker: r.market_id, side: _side, strategy: 'all_no_markets_veto_sh',
+              claimed: r.fair != null ? r.fair : null, price: entryPx,
+              sigma: _perSec, tau: r.tau != null ? r.tau : null, strike: _strike, spot: _spotPx,
+              gate: CALIB.gate({ ticker: r.market_id, side: _side, strategy: 'all_no_markets_veto_sh', claimed: r.fair, price: entryPx, minEdge: 0 }),
+            });
+          } catch (e) { }
+          continue;
+        }
+      }
     }
     // THE VACCINE, re-run AT THE LIVE BID (2026-11-04): the scan's gate used
     // the scan bid; the real fill happens at liveBid, which can be 10c+ worse

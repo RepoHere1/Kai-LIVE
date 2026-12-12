@@ -776,5 +776,113 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "all-no-alignment-2026-12-12",
+    "opened_at": "2026-12-12T02:50:35.458Z",
+    "registered_at": "2026-12-12T02:50:35.525Z",
+    "hypothesis": "The all_no scanner bypasses the strike-side alignment and momentum vetoes every series lane has run since tonight (its CALIB gate was removed 2026-12-09: 'never skip the trade'). Since the redo it is the book's only losing cohort: n=5, -1.56, 20% wr - it bought NO @0.55-0.62 on 15m rungs spot had already crossed while the series lanes are forbidden to touch them. Fix: the same two per-candidate checks, shadow-first, settled rows judge the gates exactly like the tick versions",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1555,
+      "cpt": 0.023395905745361684,
+      "wr": 52.668810289389064,
+      "t": 1.8972489903486305
+    },
+    "status": "open",
+    "evals": []
+  },
+  {
+    "id": "unfilled-shadow-2026-12-12",
+    "opened_at": "2026-12-12T02:55:17.939Z",
+    "registered_at": "2026-12-12T02:55:17.995Z",
+    "hypothesis": "49 orders placed since the picker redo, 31% fill rate: the 12-23c-edge confirmation favorites rested at the bid and expired while the market ran away, and nothing records what those orders would have paid. Every expired-unfilled entry (TTL expiry, zero fills, not a deliberate sour cancel) now books a shadow at the price we were willing to pay. After ~30 shadow settles the court prices the fill-rate gap in cents and grades taker-mode with evidence instead of guesses",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1555,
+      "cpt": 0.023395905745361684,
+      "wr": 52.668810289389064,
+      "t": 1.8972489903486305
+    },
+    "status": "open",
+    "evals": []
+  },
+  {
+    "id": "taker-favorites-2026-12-12",
+    "opened_at": "2026-12-12T02:56:38.243Z",
+    "registered_at": "2026-12-12T02:56:38.302Z",
+    "hypothesis": "Since the picker redo: 49 orders, 31% fill rate - 34 rested at the bid and expired while the 12-23c-edge favorites ran away; every saved cent cost the whole trade. The certainty lane already uses openEntry's taker path. Now series lanes pay the ask when the candidate is a confirmation favorite (YES fair>=0.65 / NO fair<=0.35) and the edge net of paying the ask is >= 5c, with the max_price band re-checked at the ask price. Taker fee ~1.5c + spread ~1-2c vs 12-23c model edge, bounded by 1-contract sizing, the 0.6x throttle and all existing gates. runtime.taker_min_edge=0 disables without restart. The unfilled-shadow cohort (#3) grades whether maker-patience would have been cheaper",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1555,
+      "cpt": 0.023395905745361684,
+      "wr": 52.668810289389064,
+      "t": 1.8972489903486305
+    },
+    "status": "open",
+    "evals": []
+  },
+  {
+    "id": "rollover-rescue-2026-12-12",
+    "opened_at": "2026-12-12T03:03:49.741Z",
+    "registered_at": "2026-12-12T03:03:49.801Z",
+    "hypothesis": "At each 15m rollover the LIVE /markets list holds only the just-closed contract for a while (measured fresh read at T-1m: raw=1, next window not yet listed), while the server's 120s cache still shows the closed row - every 15m lane goes dark with 'no coherent open market' until the TTL expires, measured as simultaneous no-coherent skips on 4 lanes between fills that kept coming. Fix: when a series' cached list yields zero usable rows and is >5s old, force ONE fresh read (rate-limited 10s per series). Steady-state cost zero - only fires when the lane would otherwise be blind",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1555,
+      "cpt": 0.023395905745361684,
+      "wr": 52.668810289389064,
+      "t": 1.8972489903486305
+    },
+    "status": "open",
+    "evals": []
+  },
+  {
+    "id": "spread-sane-picker-2026-12-12",
+    "opened_at": "2026-12-12T03:03:49.886Z",
+    "registered_at": "2026-12-12T03:03:49.956Z",
+    "hypothesis": "hyperliquid_1h stuck 2.2h+ showing 'wide spread 0.580' every tick: the picker handed back one wide-book far rung (best claimed edge) while 210 hourly KXHYPE rungs with real books sat unscored, and the tick's wide-spread gate then killed the whole tick. Fix: the confirmation picker skips candidates whose yes book is two-sided and wider than max_spread (they die at the tick gate anyway), and the nearest-strike fallback prefers a non-wide rung when one exists - pure nearest-strike returned when none does (never starve). One-sided books still qualify (operator law 2026-11-04: one real bid is tradable). Also heartbeat now stamps at lane-loop entry so staleness means frozen, not refused-early",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1555,
+      "cpt": 0.023395905745361684,
+      "wr": 52.668810289389064,
+      "t": 1.8972489903486305
+    },
+    "status": "open",
+    "evals": []
+  },
+  {
+    "id": "sooner-expiry-2026-12-12",
+    "opened_at": "2026-12-12T03:03:50.039Z",
+    "registered_at": "2026-12-12T03:03:50.094Z",
+    "hypothesis": "The confirmation picker maximizes edge regardless of expiry, so favorites lock capital into 6.8-day DEC1817 rungs (measured resting orders tonight: btc_1h/xrp_1h/eth_1h all on 1817) while the same series list holds hourly DEC1123 and 19h DEC1217 rungs with books. Fix: among favorites within 2c edge of the top pick, prefer the soonest close_time. Settlement tonight recycles capital and feeds the court rows hours-to-days sooner; short horizons also shrink the model's vol-error exposure (sigma*sqrt(tau) is the model's own error term)",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1555,
+      "cpt": 0.023395905745361684,
+      "wr": 52.668810289389064,
+      "t": 1.8972489903486305
+    },
+    "status": "open",
+    "evals": []
   }
 ]
