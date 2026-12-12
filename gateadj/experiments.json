@@ -1715,5 +1715,23 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "trend-veto-2026-12-12",
+    "opened_at": "2026-12-12T04:53:07.013Z",
+    "registered_at": "2026-12-12T04:53:07.063Z",
+    "hypothesis": "The momentum veto sees only a ~2-minute window, so a multi-hour grind that pauses for one minute walks NO entries straight into the rally. Measured on the last 12h (trading.db): NO entries priced <=0.47 won 10% of the time and cost -\\.56, while the SAME cohort over the prior 36h won 48.9% and made +\\.21. That inversion is a trend, not a price law - those entries were taken on pullbacks of a sustained up-move (last 12h NO resolves: btc lost 14/22, eth 9/16, xrp 11/16). Fix: a second veto window measured in TIME (runtime.veto_long_sec, default 900s) refuses a side that has already driven away from its strike over that span, same half-sigma threshold shape, shadow-first exactly like the short veto (veto_sh rows grade whether it over-fires), fails open when history is short. Per-candidate, never a lane or hour gate",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1564,
+      "cpt": 0.02106178608314413,
+      "wr": 52.49360613810742,
+      "t": 1.7111438997591886
+    },
+    "status": "open",
+    "evals": []
   }
 ]

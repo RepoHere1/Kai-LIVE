@@ -2740,23 +2740,49 @@ async function engineTick() {
       // LOOKBACK 60 (2026-12-11, gateadj veto-lookback60-2026-12-11): the 30-sample window
       // missed the evening's slow grinds - the post-corpse losers entered despite the veto.
       // 60 samples catches sustained drift, not just spikes. Same threshold shape.
+      // TREND VETO, LONG HORIZON (2026-12-12, gateadj trend-veto-2026-12-12). The 60-sample
+      // window only sees ~a minute, so a multi-hour grind that pauses for one minute walks NO
+      // entries straight into the rally. Measured on the last 12h (trading.db): NO entries
+      // priced <=0.47 won 10% of the time and cost -$21.56 - while the SAME cohort over the
+      // prior 36h won 48.9% and made +$69.21. That inversion is a trend, not a price law: the
+      // entries were taken on the pullbacks of a sustained up-move. A second window measured
+      // in TIME (runtime.veto_long_sec, default 900s) refuses a side that has already driven
+      // away from its strike over that span. Shadow-first exactly like the short veto: every
+      // refused candidate is booked as a veto_sh shadow, so if the trend veto is over-firing
+      // the settled shadows will say so and it dies at the next eval. Per-candidate, never a
+      // lane or hour gate; fails open when there is not enough history.
+      const _nowMs = Date.now();
+      const _longSec = Number(state.runtime.veto_long_sec) > 0 ? Number(state.runtime.veto_long_sec) : 900;
+      const _ref = pts.find(p => p.t >= _nowMs - _longSec * 1000) || (pts.length ? pts[0] : null);
+      let veto = false, vetoWhy = '';
       if (pts.length >= 61 && perSec) {
         const mom = (s.price - pts[pts.length - 61].p) / pts[pts.length - 61].p;
         const drift60 = 0.5 * perSec * Math.sqrt(60);
-        const veto = (side === 'NO' && mom > drift60) || (side === 'YES' && mom < -drift60);
-        if (veto) {
-          ls.skips++; ls.last_skip = 'momentum veto: ' + side + ' driving against its strike (mom=' + mom.toFixed(4) + ' vs drift ' + drift60.toFixed(4) + ')';
-          try {
-            CALIB.shadowOpen({ ticker: q.ticker, side, strategy: lane.name + '_veto_sh',
-              claimed: result.fair != null ? result.fair : null, price,
-              sigma: perSec, tau, strike: q.strike != null ? q.strike : null, spot: s.price,
-              gate: CALIB.gate({ ticker: q.ticker, side, strategy: lane.name + '_veto_sh', claimed: result.fair, price, minEdge: 0 }) });
-          } catch (e) { }
-          continue;
+        if ((side === 'NO' && mom > drift60) || (side === 'YES' && mom < -drift60)) {
+          veto = true;
+          vetoWhy = 'mom=' + mom.toFixed(4) + ' vs drift ' + drift60.toFixed(4);
+        }
+        if (!veto && _ref && _ref.p > 0 && (_nowMs - _ref.t) >= _longSec * 1000 * 0.6) {
+          const momL = (s.price - _ref.p) / _ref.p;
+          const driftL = 0.5 * perSec * Math.sqrt(Math.max(60, (_nowMs - _ref.t) / 1000));
+          if ((side === 'NO' && momL > driftL) || (side === 'YES' && momL < -driftL)) {
+            veto = true;
+            vetoWhy = 'trend(' + Math.round((_nowMs - _ref.t) / 1000) + 's) mom=' + momL.toFixed(4) + ' vs drift ' + driftL.toFixed(4);
+          }
         }
       }
+      if (veto) {
+        ls.skips++; ls.last_skip = 'momentum veto: ' + side + ' driving against its strike (' + vetoWhy + ')';
+        try {
+          CALIB.shadowOpen({ ticker: q.ticker, side, strategy: lane.name + '_veto_sh',
+            claimed: result.fair != null ? result.fair : null, price,
+            sigma: perSec, tau, strike: q.strike != null ? q.strike : null, spot: s.price,
+            gate: CALIB.gate({ ticker: q.ticker, side, strategy: lane.name + '_veto_sh', claimed: result.fair, price, minEdge: 0 }) });
+        } catch (e) { }
+        continue;
+      }
     }
-    
+
     // Lane-specific price bounds — RUNTIME STRICT PRECEDENCE (2026-12-10): the runtime
     // max_price/min_price always wins over stale persisted lane_configs. The 0.65 cap
     // blocks the 0.65-0.80 dead zone (-0.038 c/ct, 67.8% win still loses) and the
