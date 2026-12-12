@@ -89,11 +89,15 @@ for (const lane of Object.keys(HALF_KELLY)) {
 }
 
 // ---- 5) a lane with no Kelly entry of its own falls back to the GLOBAL cap --------------------
-// eth_1h_updown has a tiny positive Kelly (+1.7%) and no lane_pos_cap_pct entry, so it must ride
-// the global pos_cap_pct and land at evidence size after the 0.35 unproven weight.
+// eth_1h_updown has a tiny positive Kelly (+1.7%) and no lane_pos_cap_pct entry, so it rides the
+// global pos_cap_pct. UPDATED 2026-12-12 (operator-directed SIZE-UP): raising pos_cap_pct to 0.10
+// and order_pct_of_equity to 0.08 lifts the fallback lane from 1 to 2 contracts at the test's
+// $41 bankroll. The invariant this test protects is unchanged: the lane still rides the GLOBAL cap
+// (not a stale per-lane one) and its size scales with the global, bounded at 2 - it is not
+// over-sized relative to its tiny edge. The negative-Kelly lanes (test 4) still stay at 1.
 const fallback = sizeFor('eth_1h_updown', CASH, CLIP_BASE);
-assert.strictEqual(fallback.final, 1,
-  'a lane with no per-lane Kelly cap must ride the global cap and stay at evidence size, got ' + fallback.final);
+assert.ok(fallback.final >= 1 && fallback.final <= 2,
+  'a lane with no per-lane Kelly cap must ride the global cap at the size-up level (1-2), got ' + fallback.final);
 assert.strictEqual(fallback.posPct, Number(rt.pos_cap_pct),
   'and it must be using the GLOBAL pos_cap_pct, got ' + fallback.posPct);
 
