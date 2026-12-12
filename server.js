@@ -2775,7 +2775,7 @@ async function engineTick() {
           trendAgainst = (side === 'NO' && momL > driftL) || (side === 'YES' && momL < -driftL);
         }
       } catch (e) { }
-      if (reversal && trendAgainst) {
+      if (reversal && trendAgainst && state.runtime.veto_off !== true) {
         ls.skips++; ls.last_skip = 'strike-side alignment (trend): ' + side + ' on a crossed rung spot is still moving away from (' + lane.spot + ' ' + s.price + ' vs strike ' + q.strike + ')';
         try {
           CALIB.shadowOpen({ ticker: q.ticker, side, strategy: lane.name + '_rev_sh',
@@ -2836,7 +2836,7 @@ async function engineTick() {
           }
         }
       }
-      if (veto) {
+      if (veto && state.runtime.veto_off !== true) {
         ls.skips++; ls.last_skip = 'momentum veto: ' + side + ' driving against its strike (' + vetoWhy + ')';
         try {
           CALIB.shadowOpen({ ticker: q.ticker, side, strategy: lane.name + '_veto_sh',

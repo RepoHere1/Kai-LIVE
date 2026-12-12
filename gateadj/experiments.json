@@ -4497,5 +4497,25 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "veto-off-maxvolume-2026-12-12",
+    "opened_at": "2026-12-12T20:11:45.000Z",
+    "registered_at": "2026-12-12T20:11:45.087Z",
+    "hypothesis": "Operator chose MAX VOLUME (kill the veto). The momentum veto and the trend-conditional alignment veto are the last live refusals of the counter-trend side ('NO driving against its strike'). Added runtime.veto_off: when true both vetoes are skipped, so every candidate the other gates admit now fires. Expected: far more trades AND a materially higher loss rate - these vetoes were the ones refusing the wrong-side-of-the-trend entries that drove 120->90. Hard risk laws (Kelly cap, position caps) unchanged",
+    "expect": "down",
+    "knobs": {
+      "runtime.veto_off": "true disables momentum veto + alignment veto"
+    },
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1659,
+      "cpt": 0.012309001467171446,
+      "wr": 51.53707052441229,
+      "t": 1.0294279233192682
+    },
+    "status": "open",
+    "evals": []
   }
 ]
