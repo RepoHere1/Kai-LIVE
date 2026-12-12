@@ -1853,10 +1853,17 @@ async function activeQuote(lane) {
     // the closed one). When the cached list has nothing usable and is >5s old, force one
     // refresh (marketsForSeries rate-limits forced reads to one per series per 10s); if
     // the fresh read is also empty the gap is real API state and the lane idles honestly.
-    if (!usable.length && res.source !== 'error' && (Date.now() - (res.at || 0)) > 5000) {
+    // PART 2 (2026-12-12, gateadj rollover-rescue-2-2026-12-12): the DYING-window case. A row
+    // with <60s left is 'usable' by the filter above but is then killed by the fairMarkets
+    // >=60s rule, so the lane fell through to the non-forced fallback and reported 'no coherent
+    // open market' for the whole boundary (measured: five lanes dark simultaneously at the 05:30
+    // 15m boundary while edges were live on the new window). Force the refresh whenever the
+    // cached list holds no row with >=60s left, not only when it holds nothing at all.
+    const hasLiveRow = (r) => usableFrom(r).some(m => (new Date(m.close_time).getTime() - Date.now()) >= 60000);
+    if ((!usable.length || !hasLiveRow(res)) && res.source !== 'error' && (Date.now() - (res.at || 0)) > 5000) {
       res = await marketsForSeries(series, lane.deep || 8, { force: true });
       usable = usableFrom(res);
-      if (usable.length) log('pick_rollover_rescued', { lane: lane.name, series, got: (res.markets || []).length });
+      if (usable.length) log('pick_rollover_rescued', { lane: lane.name, series, got: (res.markets || []).length, live_row: hasLiveRow(res) });
     }
     // INSTRUMENTATION (2026-12-07, log-only). This branch used to `continue` silently, so a whole
     // class of refusals surfaced as the generic "no coherent open market" and cost hours of guessing.

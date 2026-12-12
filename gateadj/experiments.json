@@ -1751,5 +1751,23 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "rollover-rescue-2-2026-12-12",
+    "opened_at": "2026-12-12T05:21:59.187Z",
+    "registered_at": "2026-12-12T05:21:59.244Z",
+    "hypothesis": "The rollover rescue only fired on an EMPTY usable list, but the deadlier case is a DYING one: a row with <60s left passes the usable filter then dies at the fairMarkets >=60s rule, so the lane falls through to the non-forced fallback fetch and reports 'no coherent open market'. Measured at the 05133630Z 15m boundary: five lanes dark simultaneously (btc_updown/btc_1h/eth_1h/hyperliquid_1h 'no coherent open market') while their series had live new windows and positive edges. Every 15m boundary costs each 15m lane ~1-2 min of darkness; 1h series too. Fix: force the refresh whenever the cached list holds no row with >=60s left, not only when it holds nothing. Same 10s/series rate limit",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1565,
+      "cpt": 0.021303919127180458,
+      "wr": 52.52396166134185,
+      "t": 1.7315873294181283
+    },
+    "status": "open",
+    "evals": []
   }
 ]
