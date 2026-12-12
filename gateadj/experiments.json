@@ -758,5 +758,23 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "confirmation-band-0.78-2026-12-12",
+    "opened_at": "2026-12-12T00:42:34.769Z",
+    "registered_at": "2026-12-12T00:42:34.820Z",
+    "hypothesis": "The 0.65 max_price cap was calibrated on the OLD book's 0.65-0.80 dead zone (-0.038 c/ct, 67.8% win still loses) - a cohort of NEAREST-STRIKE reversal buys. The confirmation picker now offers only aligned favorites in 0.66-0.78 with model edge 0.11-0.23 (btc/eth/xrp_1h/hype lanes all showing real edges and ALL refused by the cap); the alignment veto, momentum veto, prob floor 0.65 and kelly sizing still bind every one. Raising the cap to 0.78 admits confirmation favorites only; the settled rows judge the cohort. Refusing them starves the redo - zero entries means zero winners",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1539,
+      "cpt": 0.022709963244988567,
+      "wr": 52.56660168940871,
+      "t": 1.8312539074067333
+    },
+    "status": "open",
+    "evals": []
   }
 ]
