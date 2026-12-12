@@ -2976,7 +2976,18 @@ async function engineTick() {
     let entryPrice = price;
     let entryEdge = result.edge;
     let entryOpts = null;
-    if (_isFavorite) {
+    // TAKER GENERALIZED (2026-12-12, gateadj taker-generalize-2026-12-12). The taker shipped
+    // tonight (taker-favorites) only for DEEP favorites, but the measured-profitable cohort is
+    // the MID-FAIR NO (entry 0.30-0.64, model NO fair 0.5-0.65 -> the +$65/44h cell), and those
+    // orders rest at the bid and never fill: measured 8 orders since boot 503, ask/bid gaps of
+    // 1-2c on the mid-fair NOs with 0 fills, while the deep favorite xrp_1h YES sat at 0.69 on a
+    // 0.69/0.90 book - unfillable - and No takers fired at all because none were 'favorites'.
+    // The edge-net-of-ask is what matters, not the label: if paying the ASK still leaves the
+    // pre-registered taker_min_edge (default 0.05) of edge, TAKE IT. The ask is re-checked
+    // against the max/min price band, exactly as before. Making a trade that fills beats a
+    // maker order that expires - the unfilled-shadow cohort (unfilled-shadow-2026-12-12) still
+    // grades maker patience on every order that does expire, so the evidence keeps flowing.
+    {
       const _takerMin = Number.isFinite(Number(state.runtime.taker_min_edge)) ? Number(state.runtime.taker_min_edge) : 0.05;
       const _ask = side === 'YES' ? q.yes_ask : q.no_ask;
       if (_takerMin > 0 && _ask != null && _ask > 0 && _ask < 1) {
@@ -2986,7 +2997,7 @@ async function engineTick() {
           entryPrice = _ask;
           entryEdge = _askEdge;
           entryOpts = { taker: true };
-          log('taker_favorite', { lane: lane.name, ticker: q.ticker, side, bid: price, ask: _ask, ask_edge: _askEdge, fair: _favFair });
+          log('taker_favorite', { lane: lane.name, ticker: q.ticker, side, bid: price, ask: _ask, ask_edge: _askEdge, fair: _favFair, favorite: _isFavorite });
         }
       }
     }

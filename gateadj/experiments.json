@@ -1787,5 +1787,23 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "taker-generalize-2026-12-12",
+    "opened_at": "2026-12-12T05:59:30.205Z",
+    "registered_at": "2026-12-12T05:59:30.256Z",
+    "hypothesis": "The taker only fired for deep favorites, so the measured-profitable mid-fair NO cohort could not fill. Measured: 8 orders since boot 503 with ask/bid verified - eth_updown NO @0.56 ask 0.57 (0 fills), xrp_updown NO @0.64 ask 0.65 (0 fills), btc_updown NO @0.50 ask 0.51 (0 fills, edge 0.059), hyperliquid NO @0.73 ask 0.75 (0 fills) - all mid-fair NOs, none 'favorites', all rested at the bid and expired. Meanwhile the deep-favorite xrp_1h YES sat at 0.69 on a 0.69/0.90 book (21c spread, unfillable) and the taker skipped it because the ask 0.90 > max_price. The mid-fair NO at entry 0.30-0.64 is the +65/44h cell. Fix: fire the taker on ANY candidate whose edge net of the ASK clears taker_min_edge (0.05), not just deep favorites; ask re-checked against the price band. A filled trade at 5c net edge beats a maker order that expires",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1566,
+      "cpt": 0.0208688591532806,
+      "wr": 52.490421455938694,
+      "t": 1.6962481887865333
+    },
+    "status": "open",
+    "evals": []
   }
 ]
