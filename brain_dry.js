@@ -54,16 +54,22 @@ function normCdf(x) {
 // Core: fair value for a digital "Up" contract with momentum tilt.
 // Returns { fairYes, fairNo, z, sigma, mu } or null when uncomputable.
 // ---------------------------------------------------------------------------
-function fairValues(spotPrice, strike, tauSec, sigma, volWindow, tilt) {
+function fairValues(spotPrice, strike, tauSec, sigma, volWindow, tilt, trendWindow) {
   if (!(spotPrice > 0) || !(strike > 0) || !(tauSec > 0) || !(sigma > 0)) return null;
 
-  // Momentum: shrunk log-drift over the recent tick window, expressed over
-  // the remaining tau, capped at +-1 sigma*sqrt(tau) so it tilts but never
-  // dominates the volatility term.
+  // Momentum: shrunk log-drift over the window, expressed over the remaining tau,
+  // capped at +-1 sigma*sqrt(tau) so it tilts but never dominates the volatility term.
+  // TREND WINDOW (2026-12-12, gateadj trend-aware-fair-2026-12-12). The window used to be
+  // the server's 20-tick (~30-second) slice, halved - so the model's drift was 30-second
+  // noise and it could not see a multi-hour trend. Measured: in a day-long up-tape the book
+  // took 136 NO and 0 YES, losing as every strike was overrun. The caller now passes a
+  // TREND window (minutes, not seconds) for the drift only; signalVolume still uses the
+  // short volWindow. Falls back to volWindow when no trend window is supplied.
+  const mw = (Array.isArray(trendWindow) && trendWindow.length >= 8) ? trendWindow : volWindow;
   let mu = 0;
-  if (Array.isArray(volWindow) && volWindow.length >= 8) {
-    const first = Number(volWindow[0]);
-    const last = Number(volWindow[volWindow.length - 1]);
+  if (Array.isArray(mw) && mw.length >= 8) {
+    const first = Number(mw[0]);
+    const last = Number(mw[mw.length - 1]);
     if (first > 0 && last > 0 && Number.isFinite(first) && Number.isFinite(last)) {
       mu = 0.5 * Math.log(last / first); // shrink applied directly
     }
@@ -121,7 +127,7 @@ function edgeMetric(winRate, lossRate, likelihood) {
 // Ensemble evaluation - REAL mispricing engine
 // ---------------------------------------------------------------------------
 function evaluate(params) {
-  const { q, spotPrice, strike, tau, perSecVol, volWindow, quotes, weights, identity = IDENTITY, perpTilt } = params;
+  const { q, spotPrice, strike, tau, perSecVol, volWindow, trendWindow, quotes, weights, identity = IDENTITY, perpTilt } = params;
   let t = TUNE[identity] || TUNE.DRY;
   // PROB_FLOOR IS A KNOB (2026-12-01, operator: "turn it loose in dry"). The 0.60
   // floor is the single biggest throughput gate in the whole bot: it refuses every
@@ -141,7 +147,7 @@ function evaluate(params) {
     return out;
   }
 
-  const fv = fairValues(spotPrice, strike, tau, perSecVol, volWindow, perpTilt);
+  const fv = fairValues(spotPrice, strike, tau, perSecVol, volWindow, perpTilt, trendWindow);
   if (!fv) { out.reason = "fair value uncomputable"; return out; }
   out.fairYes = Number(fv.fairYes.toFixed(4));
   out.fairNo = Number(fv.fairNo.toFixed(4));

@@ -4535,5 +4535,25 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "trend-aware-fair-2026-12-12",
+    "opened_at": "2026-12-12T20:43:56.018Z",
+    "registered_at": "2026-12-12T20:43:56.099Z",
+    "hypothesis": "The model's drift mu is computed over the server's 20-tick (~30-second) volWindow, halved - 30-second noise it cannot see a trend in. Measured: in a day-long up-tape the book took 136 NO and 0 YES, losing as every strike was overrun, because a 30s dip inside an up-trend reads as 'price falling' and the model proposes NO above spot. Fix: pass a separate TREND window (runtime.momentum_window_sec, default 900s) to fairValues for the drift only; signalVolume keeps the short window. Now the model's fair reflects the tape, so in an up-move it favors YES below spot instead of NO, and the book takes the winning side. Fails open (short window) when history is short",
+    "expect": "up",
+    "knobs": {},
+    "before": {
+      "drift": "30s noise; book NO-biased into an up-tape (136 NO/0 YES)"
+    },
+    "note": "",
+    "baseline": {
+      "n": 1666,
+      "cpt": 0.011278891617069284,
+      "wr": 51.380552220888354,
+      "t": 0.9455822054112762
+    },
+    "status": "open",
+    "evals": []
   }
 ]

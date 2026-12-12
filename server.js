@@ -2702,6 +2702,15 @@ async function engineTick() {
     
     // Build params for brain evaluation
     const volWindow = s.points.slice(-20).map(p => p.p);
+    // TREND WINDOW for the drift (2026-12-12, gateadj trend-aware-fair-2026-12-12): the model's
+    // mu was computed over the 20-tick (~30s) volWindow, so it could not see a multi-hour trend
+    // and kept proposing NO into a rising tape (136 NO / 0 YES in a day-long up-move). Pass the
+    // price path over runtime.momentum_window_sec (default 900s) so the drift reflects the tape.
+    // Fails open (mu over the short window) when history is shorter than the trend window.
+    const _trendSec = Number(state.runtime.momentum_window_sec) > 0 ? Number(state.runtime.momentum_window_sec) : 900;
+    const _trendCut = Date.now() - _trendSec * 1000;
+    const _trendPts = (Array.isArray(s.points) ? s.points : []).filter(p => p.t >= _trendCut);
+    const trendWindow = _trendPts.length >= 8 ? _trendPts.map(p => p.p) : null;
     const fills = [];
         const chainRes = await fetchOptionsChain(q.series).catch(() => ({ markets: [] }));
     const allQuotes = (chainRes.markets && chainRes.markets.length) ? chainRes.markets : ((act.open_markets > 0) ? [q] : []);
@@ -2709,7 +2718,7 @@ async function engineTick() {
     // Evaluate with ensemble brain
     const result = brain.evaluate({
       q, spotPrice: s.price, strike: q.strike, tau, perSecVol: perSec,
-      volWindow, fills, history: ls.price_history || [],
+      volWindow, trendWindow, fills, history: ls.price_history || [],
       quotes: allQuotes, weights: state.signal_weights,
       perpTilt: perp.biasFor(lane.spot).bias,
       // PROB_FLOOR NOW CROSSES INTO LIVE (2026-12-03, parity with the winning DRY config).
