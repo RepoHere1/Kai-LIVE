@@ -2578,6 +2578,30 @@ async function engineTick() {
     const price = side === 'YES' ? q.yes_bid : q.no_bid;
     if (price == null) { ls.skips++; ls.last_skip = 'no bid on ' + side; continue; }
 
+    // STRIKE-SIDE ALIGNMENT, SHADOW-FIRST (2026-12-12, gateadj strike-side-shadow-2026-12-12).
+    // Tonight's tape is the anatomy: every loser was a REVERSAL rung - NO priced at 0.31-0.57
+    // on strikes spot had already climbed above (betting the trend reverses back), every
+    // winner a CONFIRMATION rung (NO 0.55-0.70 with spot already below its strike; YES 0.55
+    // with spot above). The momentum veto cannot see this: a grind that is slow per-minute
+    // but persistent for an hour passes any short window. The 7d ledger DOES have paying
+    // reversal cohorts (xrp_1h NO 0.30-0.35: 13/13), so this is NOT a hard ban - refuse live,
+    // SHADOW the refusal, and let the settled rows judge the gate exactly like every other
+    // shadow-first mechanism here.
+    if (q.strike != null && s.price != null && Number(q.strike) > 0) {
+      const reversal = (side === 'NO' && s.price > Number(q.strike)) ||
+                       (side === 'YES' && s.price < Number(q.strike));
+      if (reversal) {
+        ls.skips++; ls.last_skip = 'strike-side alignment: ' + side + ' on a rung spot has already crossed (' + lane.spot + ' ' + s.price + ' vs strike ' + q.strike + ')';
+        try {
+          CALIB.shadowOpen({ ticker: q.ticker, side, strategy: lane.name + '_rev_sh',
+            claimed: result.fair != null ? result.fair : null, price,
+            sigma: perSec, tau, strike: q.strike, spot: s.price,
+            gate: CALIB.gate({ ticker: q.ticker, side, strategy: lane.name + '_rev_sh', claimed: result.fair, price, minEdge: 0 }) });
+        } catch (e) { }
+        continue;
+      }
+    }
+
     // MOMENTUM VETO, SHADOW-FIRST (2026-12-11, gateadj momentum-veto-shadow-2026-12-11).
     // The all-no brain has carried this drift check since it was written: an entry whose side
     // is driving AWAY from its strike is buying the losing side of a live move. The series

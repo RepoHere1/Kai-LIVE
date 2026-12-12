@@ -722,5 +722,23 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "strike-side-shadow-2026-12-12",
+    "opened_at": "2026-12-12T00:22:36.996Z",
+    "registered_at": "2026-12-12T00:22:37.047Z",
+    "hypothesis": "Tonight's anatomy: every loser was a reversal rung (NO with spot already ABOVE the strike, or YES with spot BELOW - betting against where spot already is), every winner a confirmation rung (spot already on the side's side). Refusing reversal candidates live and SHADOWING them lets the settled rows judge: if reversal rungs win overall (the 7d ledger has paying ones), the gate dies at eval; if they bleed, it graduates",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1539,
+      "cpt": 0.022709963244988567,
+      "wr": 52.56660168940871,
+      "t": 1.8312539074067333
+    },
+    "status": "open",
+    "evals": []
   }
 ]
