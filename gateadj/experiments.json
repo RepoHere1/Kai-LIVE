@@ -1733,5 +1733,23 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "aligned-picker-2026-12-12",
+    "opened_at": "2026-12-12T05:16:33.912Z",
+    "registered_at": "2026-12-12T05:16:33.968Z",
+    "hypothesis": "The picker and the tick disagreed about alignment, so the book could only trade the losing side of a trend. Measured: last 12h of a rally the engine took 136 NO trades and ZERO YES and lost -\\.10, while the confirmation-YES cohort (entry 0.55, spot already above its strike) won +\\.03 on n=21 and was NEVER OFFERED. Cause: the confirmation picker always nominates the highest-edge favorite, which in a rally is a NO on a strike spot already crossed; the tick's strike-side alignment then refuses it as a reversal rung and the lane idles. Fix: mirror the tick's exact alignment law inside the picker's scoring loop - YES is only a real favorite when spot >= its strike, NO only when spot <= its strike - so the picker never nominates a candidate the tick will refuse, and in a rally it nominates the aligned YES favorite instead of the crossed NO. Reversal rungs fall through to the fallback which the tick still judges; per-candidate, no lane or hour gate",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1565,
+      "cpt": 0.021303919127180458,
+      "wr": 52.52396166134185,
+      "t": 1.7315873294181283
+    },
+    "status": "open",
+    "evals": []
   }
 ]

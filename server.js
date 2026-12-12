@@ -1959,9 +1959,25 @@ async function activeQuote(lane) {
         // starves a lane (the fallback below still returns a rung when nothing scores).
         const tooWide = m2.yes_ask != null && m2.yes_bid != null && (m2.yes_ask - m2.yes_bid) > spreadMax;
         if (tooWide) continue;
+        // ALIGNMENT-AWARE PICKER (2026-12-12, gateadj aligned-picker-2026-12-12). Measured:
+        // in the last 12h of a rally the engine took 136 NO trades and ZERO YES, and lost
+        // -$21.10, while the confirmation-YES cohort (YES 0.55, spot already above its strike)
+        // won +$11.03 on n=21 - and the machine NEVER OFFERED IT. The picker kept nominating
+        // the highest-edge favorite, which in a rally is always a NO on a strike spot already
+        // crossed; the tick's strike-side alignment then refused it (reversal rung) and the
+        // lane idled or bled. The picker and the tick disagreed, so the book could only ever
+        // trade the losing side of the trend. The tick's law is the correct one - mirror it
+        // HERE so the picker never nominates a candidate the tick will refuse: YES is only a
+        // real favorite when spot is AT OR ABOVE its strike (confirmation), NO only when spot
+        // is AT OR BELOW its strike. Reversal rungs fall through to the fallback (which the
+        // tick still judges), never starve. This is the same alignment rule, moved upstream.
+        const spotPx = Number(s.price);
+        const strikePx = Number(m.strike);
         if (fairYes >= 0.65 && m2.yes_bid != null) {
+          if (spotPx < strikePx) continue;   // YES reversal rung - the tick will refuse it
           scored.push({ m: m2, side: 'YES', edge: fairYes - m2.yes_bid });
         } else if (fairYes <= 0.35 && m2.no_bid != null) {
+          if (spotPx > strikePx) continue;   // NO reversal rung - the tick will refuse it
           scored.push({ m: m2, side: 'NO', edge: (1 - fairYes) - m2.no_bid });
         }
       }
