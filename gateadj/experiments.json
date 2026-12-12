@@ -4899,5 +4899,23 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "halt-red-streak-2026-12-12",
+    "opened_at": "2026-12-12T22:03:27.324Z",
+    "registered_at": "2026-12-12T22:03:27.394Z",
+    "hypothesis": "Eight straight red closes (22:02 btc_1h -0.51, 21:45 eth -0.41, all_no -0.37, 21:31 eth -0.39, hype -0.59, xrp -0.42, 21:15 all_no -0.33, hype -0.32); balance 84.60 from 120 peak. Operator demands green; the only certain way to stop red is stop opening. Pause new entries via min_edge 0.30 (above the price band's max edge 0.25) so no candidate clears; open positions settle; fully reversible by setting min_edge back",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1679,
+      "cpt": 0.010107583939271842,
+      "wr": 51.220964860035735,
+      "t": 0.8508680777815378
+    },
+    "status": "open",
+    "evals": []
   }
 ]
