@@ -1980,12 +1980,16 @@ async function activeQuote(lane) {
         // tick still judges), never starve. This is the same alignment rule, moved upstream.
         const spotPx = Number(s.price);
         const strikePx = Number(m.strike);
+        const _maxP = Number(state.runtime.max_price) || 0.99;
+        const _minP = Number(state.runtime.min_price) || 0;
         if (fairYes >= 0.65 && m2.yes_bid != null) {
           if (spotPx < strikePx) continue;   // YES reversal rung - the tick will refuse it
-          scored.push({ m: m2, side: 'YES', edge: fairYes - m2.yes_bid, twoSided: m2.yes_ask != null });
+          scored.push({ m: m2, side: 'YES', edge: fairYes - m2.yes_bid,
+            takable: m2.yes_ask != null && m2.yes_ask < _maxP && m2.yes_ask > _minP });
         } else if (fairYes <= 0.35 && m2.no_bid != null) {
           if (spotPx > strikePx) continue;   // NO reversal rung - the tick will refuse it
-          scored.push({ m: m2, side: 'NO', edge: (1 - fairYes) - m2.no_bid, twoSided: m2.no_ask != null });
+          scored.push({ m: m2, side: 'NO', edge: (1 - fairYes) - m2.no_bid,
+            takable: m2.no_ask != null && m2.no_ask < _maxP && m2.no_ask > _minP });
         }
       }
       if (scored.length) {
@@ -1997,7 +2001,7 @@ async function activeQuote(lane) {
         // fill as maker and can be taken. One-sided rungs still qualify (operator law 2026-11-04:
         // one real bid is tradable) - they are simply ranked after the fillable ones, so a lane
         // is never starved. Edge still decides within each bucket.
-        scored.sort((a, b) => (Number(b.twoSided) - Number(a.twoSided)) || (b.edge - a.edge));
+        scored.sort((a, b) => (Number(b.takable) - Number(a.takable)) || (b.edge - a.edge));
         // SOONER-EXPIRY TIE-BREAK (2026-12-12, gateadj sooner-expiry-2026-12-12; operator-approved
         // recommendation #6). The picker maximizes edge regardless of expiry, and every favorite
         // tonight locked capital into 6.8-day DEC1817 rungs while the same series lists hold hourly

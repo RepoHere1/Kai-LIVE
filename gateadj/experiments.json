@@ -3084,5 +3084,23 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "prefer-fillable-2-2026-12-12",
+    "opened_at": "2026-12-12T10:34:15.599Z",
+    "registered_at": "2026-12-12T10:34:15.677Z",
+    "hypothesis": "The first fillability sort keyed on 'ask present' (twoSided), but the real failure is 'ask TAKABLE' - inside the price band. Measured since boot 505: 227 picks (128 YES) but xrp_1h YES rested at 0.72 three times with an ask above max_price 0.78, so neither maker nor taker could ever fill it, while the NO orders that do fill kept losing in the up-tape. Fix: rank favorites by whether the aligned side's ask is inside [min_price, max_price] (takable) ahead of those that are not; edge decides within each bucket; untakable favourites still returned when nothing better exists",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1610,
+      "cpt": 0.015578033188843125,
+      "wr": 51.92546583850932,
+      "t": 1.2822951033399839
+    },
+    "status": "open",
+    "evals": []
   }
 ]
