@@ -2,7 +2,7 @@
   "_comment": "OPERATOR RISK CONFIG - version controlled on purpose. Loaded OVER state.json at every boot so a torn, deleted or corrupted state file can never loosen these gates. Edit here, commit, restart.",
   "runtime": {
     "clip": 20,
-    "min_edge": 0.3,
+    "min_edge": 0.1,
     "max_edge": 0.25,
     "veto_long_sec": 900,
     "max_price": 0.78,
