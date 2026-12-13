@@ -6,7 +6,7 @@
     "max_edge": 0,
     "veto_long_sec": 900,
     "veto_off": true,
-    "max_price": 0.62,
+    "max_price": 0.78,
     "min_price": 0.02,
     "taker_min_edge": 0.02,
     "stop_loss": null,

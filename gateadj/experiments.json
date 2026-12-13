@@ -5553,5 +5553,23 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "raise-cap-078-2026-12-13",
+    "opened_at": "2026-12-13T01:15:34.170Z",
+    "registered_at": "2026-12-13T01:15:34.225Z",
+    "hypothesis": "Operator instruction: raise max_price to 0.78 to admit the expensive picks (eth_1h 0.82 still blocked, xrp_1h 0.65 admitted). More volume; honest caveat: expensive entries are where the account bled (>49c loses even at 71% win), so this is more trades at higher risk, not more wins",
+    "expect": "down",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1694,
+      "cpt": 0.00985279423496896,
+      "wr": 51.121605667060216,
+      "t": 0.8329056658029708
+    },
+    "status": "open",
+    "evals": []
   }
 ]
