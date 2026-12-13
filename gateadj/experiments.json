@@ -5517,5 +5517,23 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "protect-capital-2026-12-13",
+    "opened_at": "2026-12-13T01:08:55.598Z",
+    "registered_at": "2026-12-13T01:08:55.686Z",
+    "hypothesis": "Operator in distress - 'losses eating me alive'. Persisting red closes; account 84.67 from 120 peak. Stop the bleed: min_edge 0.05 -> 0.30 halts all new entries (no candidate clears the band). Open positions settle; no new risk of loss. Fully reversible (min_edge back to 0.05)",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1694,
+      "cpt": 0.00985279423496896,
+      "wr": 51.121605667060216,
+      "t": 0.8329056658029708
+    },
+    "status": "open",
+    "evals": []
   }
 ]
