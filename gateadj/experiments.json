@@ -5535,5 +5535,23 @@
     },
     "status": "open",
     "evals": []
+  },
+  {
+    "id": "max-volume-2026-12-13",
+    "opened_at": "2026-12-13T01:10:40.380Z",
+    "registered_at": "2026-12-13T01:10:40.445Z",
+    "hypothesis": "Operator explicit: trade massively more, believes it wins. Open everything: min_edge 0.02, max_edge 0 (off), yes_min_edge 0, max_price 0.62, min_price 0.02, veto_off true (no counter-trend refusal), taker_min_edge 0.02. Kelly sizing cap and position caps stay (the law). HONEST: this config's measured expectation is negative (sub-5c band -13.9/-20.4 c/ct; expensive entries lose; counter-trend NOs lose). Pre-registered expect=down",
+    "expect": "down",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1694,
+      "cpt": 0.00985279423496896,
+      "wr": 51.121605667060216,
+      "t": 0.8329056658029708
+    },
+    "status": "open",
+    "evals": []
   }
 ]
