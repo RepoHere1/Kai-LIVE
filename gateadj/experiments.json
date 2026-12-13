@@ -5573,7 +5573,7 @@
       "wr": 51.220964860035735,
       "t": 0.8508680777815378
     },
-    "status": "open",
+    "status": "refute",
     "evals": [
       {
         "at": "2026-12-12T22:48:01.618Z",
@@ -5622,23 +5622,39 @@
           "agree": true
         },
         "delta_vs_baseline": -0.17734896324961666
+      },
+      {
+        "at": "2026-12-13T04:48:06.968Z",
+        "id": "halt-red-streak-2026-12-12",
+        "n": 41,
+        "cpt": -0.1826829268292683,
+        "wr": 26.829268292682926,
+        "t": -2.759137945828489,
+        "verdict": "refute",
+        "bar": 2,
+        "halves": {
+          "h1": -0.09549999999999999,
+          "h2": -0.26571428571428574,
+          "agree": true
+        },
+        "delta_vs_baseline": -0.19279051076854012
       }
     ],
     "last_eval": {
-      "at": "2026-12-13T02:48:03.534Z",
+      "at": "2026-12-13T04:48:06.968Z",
       "id": "halt-red-streak-2026-12-12",
-      "n": 29,
-      "cpt": -0.16724137931034483,
-      "wr": 27.586206896551722,
-      "t": -1.9613904405508291,
-      "verdict": "insufficient",
+      "n": 41,
+      "cpt": -0.1826829268292683,
+      "wr": 26.829268292682926,
+      "t": -2.759137945828489,
+      "verdict": "refute",
       "bar": 2,
       "halves": {
-        "h1": -0.05857142857142855,
-        "h2": -0.26866666666666666,
+        "h1": -0.09549999999999999,
+        "h2": -0.26571428571428574,
         "agree": true
       },
-      "delta_vs_baseline": -0.17734896324961666
+      "delta_vs_baseline": -0.19279051076854012
     }
   },
   {
@@ -5656,7 +5672,7 @@
       "wr": 51.18906064209275,
       "t": 0.8382374197689397
     },
-    "status": "open",
+    "status": "refute",
     "evals": [
       {
         "at": "2026-12-13T00:48:05.060Z",
@@ -5689,23 +5705,39 @@
           "agree": true
         },
         "delta_vs_baseline": -0.18725456117453979
+      },
+      {
+        "at": "2026-12-13T04:48:06.973Z",
+        "id": "resume-after-halt-2026-12-12",
+        "n": 38,
+        "cpt": -0.19078947368421054,
+        "wr": 26.31578947368421,
+        "t": -2.7821346266624043,
+        "verdict": "refute",
+        "bar": 2,
+        "halves": {
+          "h1": -0.07789473684210527,
+          "h2": -0.3036842105263158,
+          "agree": true
+        },
+        "delta_vs_baseline": -0.200736342551058
       }
     ],
     "last_eval": {
-      "at": "2026-12-13T02:48:03.539Z",
+      "at": "2026-12-13T04:48:06.973Z",
       "id": "resume-after-halt-2026-12-12",
-      "n": 26,
-      "cpt": -0.17730769230769233,
-      "wr": 26.923076923076923,
-      "t": -1.9571343729928015,
-      "verdict": "insufficient",
+      "n": 38,
+      "cpt": -0.19078947368421054,
+      "wr": 26.31578947368421,
+      "t": -2.7821346266624043,
+      "verdict": "refute",
       "bar": 2,
       "halves": {
-        "h1": -0.03923076923076921,
-        "h2": -0.31538461538461543,
+        "h1": -0.07789473684210527,
+        "h2": -0.3036842105263158,
         "agree": true
       },
-      "delta_vs_baseline": -0.18725456117453979
+      "delta_vs_baseline": -0.200736342551058
     }
   },
   {
@@ -5740,23 +5772,55 @@
           "agree": false
         },
         "delta_vs_baseline": -0.33628136566354044
+      },
+      {
+        "at": "2026-12-13T04:48:06.979Z",
+        "id": "trade-more-positive-band-2026-12-12",
+        "n": 26,
+        "cpt": -0.2773076923076923,
+        "wr": 19.23076923076923,
+        "t": -4.218717930816933,
+        "verdict": "insufficient",
+        "bar": 2,
+        "halves": {
+          "h1": -0.31769230769230766,
+          "h2": -0.23692307692307693,
+          "agree": true
+        },
+        "delta_vs_baseline": -0.2871604865426613
+      },
+      {
+        "at": "2026-12-13T06:48:02.994Z",
+        "id": "trade-more-positive-band-2026-12-12",
+        "n": 26,
+        "cpt": -0.2773076923076923,
+        "wr": 19.23076923076923,
+        "t": -4.218717930816933,
+        "verdict": "insufficient",
+        "bar": 2,
+        "halves": {
+          "h1": -0.31769230769230766,
+          "h2": -0.23692307692307693,
+          "agree": true
+        },
+        "delta_vs_baseline": -0.2871604865426613
       }
     ],
     "last_eval": {
-      "at": "2026-12-13T02:48:03.542Z",
+      "at": "2026-12-13T06:48:02.994Z",
       "id": "trade-more-positive-band-2026-12-12",
-      "n": 14,
-      "cpt": -0.32642857142857146,
-      "wr": 14.285714285714286,
-      "t": -3.6283116637318718,
+      "n": 26,
+      "cpt": -0.2773076923076923,
+      "wr": 19.23076923076923,
+      "t": -4.218717930816933,
       "verdict": "insufficient",
       "bar": 2,
       "halves": {
-        "h1": -0.2057142857142857,
-        "h2": -0.4471428571428571,
-        "agree": false
+        "h1": -0.31769230769230766,
+        "h2": -0.23692307692307693,
+        "agree": true
       },
-      "delta_vs_baseline": -0.33628136566354044
+      "delta_vs_baseline": -0.2871604865426613
     }
   },
   {
@@ -5791,23 +5855,55 @@
           "agree": false
         },
         "delta_vs_baseline": -0.33628136566354044
+      },
+      {
+        "at": "2026-12-13T04:48:06.983Z",
+        "id": "protect-capital-2026-12-13",
+        "n": 26,
+        "cpt": -0.2773076923076923,
+        "wr": 19.23076923076923,
+        "t": -4.218717930816933,
+        "verdict": "insufficient",
+        "bar": 2,
+        "halves": {
+          "h1": -0.31769230769230766,
+          "h2": -0.23692307692307693,
+          "agree": true
+        },
+        "delta_vs_baseline": -0.2871604865426613
+      },
+      {
+        "at": "2026-12-13T06:48:03.000Z",
+        "id": "protect-capital-2026-12-13",
+        "n": 26,
+        "cpt": -0.2773076923076923,
+        "wr": 19.23076923076923,
+        "t": -4.218717930816933,
+        "verdict": "insufficient",
+        "bar": 2,
+        "halves": {
+          "h1": -0.31769230769230766,
+          "h2": -0.23692307692307693,
+          "agree": true
+        },
+        "delta_vs_baseline": -0.2871604865426613
       }
     ],
     "last_eval": {
-      "at": "2026-12-13T02:48:03.545Z",
+      "at": "2026-12-13T06:48:03.000Z",
       "id": "protect-capital-2026-12-13",
-      "n": 14,
-      "cpt": -0.32642857142857146,
-      "wr": 14.285714285714286,
-      "t": -3.6283116637318718,
+      "n": 26,
+      "cpt": -0.2773076923076923,
+      "wr": 19.23076923076923,
+      "t": -4.218717930816933,
       "verdict": "insufficient",
       "bar": 2,
       "halves": {
-        "h1": -0.2057142857142857,
-        "h2": -0.4471428571428571,
-        "agree": false
+        "h1": -0.31769230769230766,
+        "h2": -0.23692307692307693,
+        "agree": true
       },
-      "delta_vs_baseline": -0.33628136566354044
+      "delta_vs_baseline": -0.2871604865426613
     }
   },
   {
@@ -5842,23 +5938,55 @@
           "agree": false
         },
         "delta_vs_baseline": -0.33628136566354044
+      },
+      {
+        "at": "2026-12-13T04:48:06.986Z",
+        "id": "max-volume-2026-12-13",
+        "n": 26,
+        "cpt": -0.2773076923076923,
+        "wr": 19.23076923076923,
+        "t": -4.218717930816933,
+        "verdict": "insufficient",
+        "bar": 2,
+        "halves": {
+          "h1": -0.31769230769230766,
+          "h2": -0.23692307692307693,
+          "agree": true
+        },
+        "delta_vs_baseline": -0.2871604865426613
+      },
+      {
+        "at": "2026-12-13T06:48:03.004Z",
+        "id": "max-volume-2026-12-13",
+        "n": 26,
+        "cpt": -0.2773076923076923,
+        "wr": 19.23076923076923,
+        "t": -4.218717930816933,
+        "verdict": "insufficient",
+        "bar": 2,
+        "halves": {
+          "h1": -0.31769230769230766,
+          "h2": -0.23692307692307693,
+          "agree": true
+        },
+        "delta_vs_baseline": -0.2871604865426613
       }
     ],
     "last_eval": {
-      "at": "2026-12-13T02:48:03.548Z",
+      "at": "2026-12-13T06:48:03.004Z",
       "id": "max-volume-2026-12-13",
-      "n": 14,
-      "cpt": -0.32642857142857146,
-      "wr": 14.285714285714286,
-      "t": -3.6283116637318718,
+      "n": 26,
+      "cpt": -0.2773076923076923,
+      "wr": 19.23076923076923,
+      "t": -4.218717930816933,
       "verdict": "insufficient",
       "bar": 2,
       "halves": {
-        "h1": -0.2057142857142857,
-        "h2": -0.4471428571428571,
-        "agree": false
+        "h1": -0.31769230769230766,
+        "h2": -0.23692307692307693,
+        "agree": true
       },
-      "delta_vs_baseline": -0.33628136566354044
+      "delta_vs_baseline": -0.2871604865426613
     }
   },
   {
@@ -5893,23 +6021,55 @@
           "agree": false
         },
         "delta_vs_baseline": -0.33628136566354044
+      },
+      {
+        "at": "2026-12-13T04:48:06.990Z",
+        "id": "raise-cap-078-2026-12-13",
+        "n": 26,
+        "cpt": -0.2773076923076923,
+        "wr": 19.23076923076923,
+        "t": -4.218717930816933,
+        "verdict": "insufficient",
+        "bar": 2,
+        "halves": {
+          "h1": -0.31769230769230766,
+          "h2": -0.23692307692307693,
+          "agree": true
+        },
+        "delta_vs_baseline": -0.2871604865426613
+      },
+      {
+        "at": "2026-12-13T06:48:03.010Z",
+        "id": "raise-cap-078-2026-12-13",
+        "n": 26,
+        "cpt": -0.2773076923076923,
+        "wr": 19.23076923076923,
+        "t": -4.218717930816933,
+        "verdict": "insufficient",
+        "bar": 2,
+        "halves": {
+          "h1": -0.31769230769230766,
+          "h2": -0.23692307692307693,
+          "agree": true
+        },
+        "delta_vs_baseline": -0.2871604865426613
       }
     ],
     "last_eval": {
-      "at": "2026-12-13T02:48:03.551Z",
+      "at": "2026-12-13T06:48:03.010Z",
       "id": "raise-cap-078-2026-12-13",
-      "n": 14,
-      "cpt": -0.32642857142857146,
-      "wr": 14.285714285714286,
-      "t": -3.6283116637318718,
+      "n": 26,
+      "cpt": -0.2773076923076923,
+      "wr": 19.23076923076923,
+      "t": -4.218717930816933,
       "verdict": "insufficient",
       "bar": 2,
       "halves": {
-        "h1": -0.2057142857142857,
-        "h2": -0.4471428571428571,
-        "agree": false
+        "h1": -0.31769230769230766,
+        "h2": -0.23692307692307693,
+        "agree": true
       },
-      "delta_vs_baseline": -0.33628136566354044
+      "delta_vs_baseline": -0.2871604865426613
     }
   },
   {
@@ -5917,6 +6077,73 @@
     "opened_at": "2026-12-13T04:46:08.838Z",
     "registered_at": "2026-12-13T04:46:08.943Z",
     "hypothesis": "Operator: 'the only proof is losing money - do the opposite'. Every config tonight loses in this tape (account 120->84). The opposite of losing is not opening losing trades: halt new entries (min_edge 0.30), restore the price cap 0.55 and the veto (trade with the tape) so when it resumes it is the guarded config, not max-volume. Open positions settle. Reversible",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 1720,
+      "cpt": 0.0055119961825798956,
+      "wr": 50.63953488372093,
+      "t": 0.470236507059908
+    },
+    "status": "open",
+    "evals": [
+      {
+        "at": "2026-12-13T04:48:06.993Z",
+        "id": "stop-the-bleed-2026-12-13",
+        "n": 0,
+        "cpt": 0,
+        "wr": 0,
+        "t": 0,
+        "verdict": "insufficient",
+        "bar": 2,
+        "halves": {
+          "h1": 0,
+          "h2": 0,
+          "agree": false
+        },
+        "delta_vs_baseline": 0
+      },
+      {
+        "at": "2026-12-13T06:48:03.020Z",
+        "id": "stop-the-bleed-2026-12-13",
+        "n": 0,
+        "cpt": 0,
+        "wr": 0,
+        "t": 0,
+        "verdict": "insufficient",
+        "bar": 2,
+        "halves": {
+          "h1": 0,
+          "h2": 0,
+          "agree": false
+        },
+        "delta_vs_baseline": 0
+      }
+    ],
+    "last_eval": {
+      "at": "2026-12-13T06:48:03.020Z",
+      "id": "stop-the-bleed-2026-12-13",
+      "n": 0,
+      "cpt": 0,
+      "wr": 0,
+      "t": 0,
+      "verdict": "insufficient",
+      "bar": 2,
+      "halves": {
+        "h1": 0,
+        "h2": 0,
+        "agree": false
+      },
+      "delta_vs_baseline": 0
+    }
+  },
+  {
+    "id": "resume-live-guarded-2026-12-13",
+    "opened_at": "2026-12-13T06:58:42.094Z",
+    "registered_at": "2026-12-13T06:58:42.186Z",
+    "hypothesis": "Operator insists on live trades. Resume new entries at the guarded config: min_edge 0.10 (down from the 0.30 halt), max_price 0.55 (cheap contracts only - the measured-no-expensive guard), veto on (trade with the tape). Honest: the tape has been against the book all day; resuming re-exposes it. Say the word for the expensive cap back at 0.78",
     "expect": "up",
     "knobs": {},
     "before": {},
