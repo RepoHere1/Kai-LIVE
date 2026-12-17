@@ -6408,23 +6408,39 @@
           "agree": false
         },
         "delta_vs_baseline": -0.016596127164947648
+      },
+      {
+        "at": "2026-12-17T18:48:04.095Z",
+        "id": "stop-the-bleed-2026-12-13",
+        "n": 399,
+        "cpt": -0.008321804511278189,
+        "wr": 41.854636591478695,
+        "t": -0.34274461295103786,
+        "verdict": "unstable",
+        "bar": 2,
+        "halves": {
+          "h1": 0.03376884422110554,
+          "h2": -0.05020200000000004,
+          "agree": false
+        },
+        "delta_vs_baseline": -0.013833800693858084
       }
     ],
     "last_eval": {
-      "at": "2026-12-17T18:36:59.183Z",
+      "at": "2026-12-17T18:48:04.095Z",
       "id": "stop-the-bleed-2026-12-13",
-      "n": 397,
-      "cpt": -0.01108413098236775,
-      "wr": 41.5617128463476,
-      "t": -0.45570122154757187,
+      "n": 399,
+      "cpt": -0.008321804511278189,
+      "wr": 41.854636591478695,
+      "t": -0.34274461295103786,
       "verdict": "unstable",
       "bar": 2,
       "halves": {
-        "h1": 0.03560606060606062,
-        "h2": -0.05753969849246236,
+        "h1": 0.03376884422110554,
+        "h2": -0.05020200000000004,
         "agree": false
       },
-      "delta_vs_baseline": -0.016596127164947648
+      "delta_vs_baseline": -0.013833800693858084
     }
   },
   {
@@ -6667,23 +6683,39 @@
           "agree": false
         },
         "delta_vs_baseline": -0.016596127164947648
+      },
+      {
+        "at": "2026-12-17T18:48:04.101Z",
+        "id": "resume-live-guarded-2026-12-13",
+        "n": 399,
+        "cpt": -0.008321804511278189,
+        "wr": 41.854636591478695,
+        "t": -0.34274461295103786,
+        "verdict": "unstable",
+        "bar": 2,
+        "halves": {
+          "h1": 0.03376884422110554,
+          "h2": -0.05020200000000004,
+          "agree": false
+        },
+        "delta_vs_baseline": -0.013833800693858084
       }
     ],
     "last_eval": {
-      "at": "2026-12-17T18:36:59.188Z",
+      "at": "2026-12-17T18:48:04.101Z",
       "id": "resume-live-guarded-2026-12-13",
-      "n": 397,
-      "cpt": -0.01108413098236775,
-      "wr": 41.5617128463476,
-      "t": -0.45570122154757187,
+      "n": 399,
+      "cpt": -0.008321804511278189,
+      "wr": 41.854636591478695,
+      "t": -0.34274461295103786,
       "verdict": "unstable",
       "bar": 2,
       "halves": {
-        "h1": 0.03560606060606062,
-        "h2": -0.05753969849246236,
+        "h1": 0.03376884422110554,
+        "h2": -0.05020200000000004,
         "agree": false
       },
-      "delta_vs_baseline": -0.016596127164947648
+      "delta_vs_baseline": -0.013833800693858084
     }
   },
   {
@@ -6814,23 +6846,39 @@
           "agree": false
         },
         "delta_vs_baseline": -0.009538513515175883
+      },
+      {
+        "at": "2026-12-17T18:48:04.105Z",
+        "id": "hl1h-cut-floor-2026-12-13",
+        "n": 343,
+        "cpt": -0.002420991253644307,
+        "wr": 42.565597667638485,
+        "t": -0.09234949344249922,
+        "verdict": "unstable",
+        "bar": 2,
+        "halves": {
+          "h1": 0.019473684210526337,
+          "h2": -0.024188372093023262,
+          "agree": false
+        },
+        "delta_vs_baseline": -0.0063571587277644805
       }
     ],
     "last_eval": {
-      "at": "2026-12-17T18:36:59.191Z",
+      "at": "2026-12-17T18:48:04.105Z",
       "id": "hl1h-cut-floor-2026-12-13",
-      "n": 341,
-      "cpt": -0.00560234604105571,
-      "wr": 42.22873900293255,
-      "t": -0.21324202049650393,
+      "n": 343,
+      "cpt": -0.002420991253644307,
+      "wr": 42.565597667638485,
+      "t": -0.09234949344249922,
       "verdict": "unstable",
       "bar": 2,
       "halves": {
-        "h1": 0.01658823529411767,
-        "h2": -0.027663157894736837,
+        "h1": 0.019473684210526337,
+        "h2": -0.024188372093023262,
         "agree": false
       },
-      "delta_vs_baseline": -0.009538513515175883
+      "delta_vs_baseline": -0.0063571587277644805
     }
   },
   {
@@ -6847,6 +6895,57 @@
       "cpt": 0.0023997323731872653,
       "wr": 48.93717524799244,
       "t": 0.22729021490384385
+    },
+    "status": "open",
+    "evals": [
+      {
+        "at": "2026-12-17T18:48:04.108Z",
+        "id": "eth-updown-cut-floor-2026-12-17",
+        "n": 2,
+        "cpt": 0.54,
+        "wr": 100,
+        "t": 18.000000000000018,
+        "verdict": "insufficient",
+        "bar": 2,
+        "halves": {
+          "h1": 0.51,
+          "h2": 0.57,
+          "agree": false
+        },
+        "delta_vs_baseline": 0.5376002676268128
+      }
+    ],
+    "last_eval": {
+      "at": "2026-12-17T18:48:04.108Z",
+      "id": "eth-updown-cut-floor-2026-12-17",
+      "n": 2,
+      "cpt": 0.54,
+      "wr": 100,
+      "t": 18.000000000000018,
+      "verdict": "insufficient",
+      "bar": 2,
+      "halves": {
+        "h1": 0.51,
+        "h2": 0.57,
+        "agree": false
+      },
+      "delta_vs_baseline": 0.5376002676268128
+    }
+  },
+  {
+    "id": "protect-38-2026-12-17",
+    "opened_at": "2026-12-17T21:53:06.443Z",
+    "registered_at": "2026-12-17T21:53:06.533Z",
+    "hypothesis": "Account cash is \\.42 (Kalshi REST, authoritative) - down from the Dec 11 equity peak (~\\). Every guard config still bleeds small amounts daily (today -3.53 over 97 settles). At \\ the correct move is to stop opening new risk: min_edge 0.10 -> 0.30 (no candidate clears). Open positions settle; cash protected; fully reversible. This is the same protection the operator accepted at \\ and \\; at \\ it is the only honest lever",
+    "expect": "up",
+    "knobs": {},
+    "before": {},
+    "note": "",
+    "baseline": {
+      "n": 2129,
+      "cpt": 0.002898183858166952,
+      "wr": 48.943165805542506,
+      "t": 0.27535775482178226
     },
     "status": "open",
     "evals": []
