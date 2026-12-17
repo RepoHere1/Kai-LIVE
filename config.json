@@ -156,7 +156,7 @@
     },
     "lane_pos_cap_pct": {
       "btc_1h_updown": 0.02,
-      "eth_updown": 0.083,
+      "eth_updown": 0.02,
       "xrp_1h_updown": 0.02,
       "btc_updown": 0.02,
       "hyperliquid_updown": 0.02,

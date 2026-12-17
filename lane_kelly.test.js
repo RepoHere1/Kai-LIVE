@@ -74,10 +74,20 @@ assert.ok(btcPct <= HALF_KELLY.btc_1h_updown,
   'btc_1h final size ' + (100 * btcPct).toFixed(1) + '% must not exceed its half-Kelly ' +
   (100 * HALF_KELLY.btc_1h_updown).toFixed(1) + '%');
 
-// ---- 3) the second-best lane also gets more than one contract --------------------------------
-const eth = sizeFor('eth_updown', CASH, CLIP_BASE);
-assert.ok(eth.final >= 3, 'eth_updown (14.3% Kelly) must size to at least 3, got ' + eth.final);
-assert.ok(eth.final <= 6, 'and stay bounded, got ' + eth.final);
+// ---- 3) the winner must size bigger than the loser --------------------------------
+// eth_updown was the 12-11 "second-best lane" (cap 0.083) but its record since 12-13 turned
+// NEGATIVE (n=113, 40% wr, -$5.07) - cut to the 0.02 evidence floor on 12-17 (gateadj
+// eth-updown-cut-floor-2026-12-17), the same recency discipline that cut btc_1h on 12-11.
+// The current proven volume winner is all_no_markets (+0.38 since 12-13, n=168, 55% wr),
+// riding the global 0.083 - it must size above evidence. The invariant is unchanged: the
+// lane whose OWN record is positive carries size; the one whose record turned negative
+// drops to one contract and must earn it back.
+const best = sizeFor('all_no_markets', CASH, CLIP_BASE);
+assert.ok(best.final >= 2, 'all_no_markets (55% wr since 12-13, the winner) must size above evidence, got ' + best.final);
+assert.ok(best.final <= 8, 'and stay bounded, got ' + best.final);
+const ethF = sizeFor('eth_updown', CASH, CLIP_BASE);
+assert.strictEqual(ethF.final, 1,
+  'eth_updown turned negative since 12-13 and must sit at evidence size 1, got ' + ethF.final);
 
 // ---- 4) THE INVARIANT: a negative-Kelly lane stays at ONE contract ---------------------------
 // This is what stops "maximise winning" from quietly becoming "kill the losers".
